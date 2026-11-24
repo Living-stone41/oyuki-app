@@ -122,3 +122,27 @@ class UploadPaymentProofView(APIView):
         payment.proof_of_payment = serializer.validated_data["proof"]
         payment.save(update_fields=["proof_of_payment"])
         return success_response(data=PaymentSerializer(payment).data)
+
+
+class BankDetailsView(APIView):
+    """Where customers send bank-transfer payments. Set the values in .env
+    (OYUKI_BANK_NAME, OYUKI_BANK_ACCOUNT_NAME, OYUKI_BANK_ACCOUNT_NUMBER)."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(request=None)
+    def get(self, request):
+        from django.conf import settings
+
+        data = {
+            "bank_name": settings.OYUKI_BANK_NAME,
+            "account_name": settings.OYUKI_BANK_ACCOUNT_NAME,
+            "account_number": settings.OYUKI_BANK_ACCOUNT_NUMBER,
+        }
+        if not all(data.values()):
+            return success_response(
+                data=None,
+                message="Bank details have not been set up yet.",
+                status_code=503,
+            )
+        return success_response(data=data)

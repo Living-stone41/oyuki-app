@@ -10,6 +10,8 @@ def hash_code(code: str) -> str:
 
 
 def create_otp(user, purpose: str, ttl_minutes: int = 10) -> str:
+    # Only the newest code is ever checked, so drop older ones for this purpose.
+    OTP.objects.filter(user=user, purpose=purpose).delete()
     code = OTP.generate_code()
     OTP.objects.create(
         user=user,
@@ -47,3 +49,11 @@ def send_otp_email(user, code: str, purpose: str):
     subject = subject_map.get(purpose, "Your Oyuki verification code")
     message = f"Your verification code is: {code}\nThis code expires in 10 minutes."
     send_mail(subject, message, settings.DEFAULT_FROM_EMAIL, [user.email])
+
+
+def seconds_since_last_otp(user, purpose: str):
+    """Seconds since the latest code for this purpose was created, or None."""
+    otp = OTP.objects.filter(user=user, purpose=purpose).order_by("-created_at").first()
+    if not otp:
+        return None
+    return (timezone.now() - otp.created_at).total_seconds()

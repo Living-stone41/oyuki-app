@@ -13,3 +13,22 @@ def product_image_path(instance, filename):
 
 def payment_proof_path(instance, filename):
     return safe_upload_path(filename, "payment_proofs")
+
+def store_logo_path(instance, filename):
+    return safe_upload_path(filename, "stores/logos")
+
+
+def store_banner_path(instance, filename):
+    return safe_upload_path(filename, "stores/banners")
+
+
+def category_image_path(instance, filename):
+    return safe_upload_path(filename, "categories")
+
+
+def promo_banner_path(instance, filename):
+    return safe_upload_path(filename, "promo_banners")
+
+
+def delivery_photo_path(instance, filename):
+    return safe_upload_path(filename, "delivery_updates")

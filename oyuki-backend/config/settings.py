@@ -137,3 +137,9 @@ EMAIL_BACKEND = env("EMAIL_BACKEND", default="django.core.mail.backends.console.
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="no-reply@oyuki.local")
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
+
+# Bank account shown to customers paying by bank transfer
+# (payments/bank-details/). Set these in .env.
+OYUKI_BANK_NAME = env("OYUKI_BANK_NAME", default="")
+OYUKI_BANK_ACCOUNT_NAME = env("OYUKI_BANK_ACCOUNT_NAME", default="")
+OYUKI_BANK_ACCOUNT_NUMBER = env("OYUKI_BANK_ACCOUNT_NUMBER", default="")

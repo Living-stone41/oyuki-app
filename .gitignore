@@ -1,0 +1,32 @@
+# ---------- Secrets & local data (never commit) ----------
+.env
+*.env
+!.env.example
+*.sqlite3
+oyuki-backend/media/
+
+# ---------- Python / Django ----------
+venv/
+.venv/
+__pycache__/
+*.pyc
+staticfiles/
+
+# ---------- Flutter / Dart ----------
+oyuki-frontend/.dart_tool/
+oyuki-frontend/build/
+oyuki-frontend/.flutter-plugins
+oyuki-frontend/.flutter-plugins-dependencies
+oyuki-frontend/android/local.properties
+oyuki-frontend/android/.gradle/
+oyuki-frontend/android/app/.cxx/
+oyuki-frontend/ios/Flutter/ephemeral/
+oyuki-frontend/ios/Pods/
+*.jks
+key.properties
+
+# ---------- Editors & design files ----------
+.vscode/
+.idea/
+*.iml
+Moodboard.png

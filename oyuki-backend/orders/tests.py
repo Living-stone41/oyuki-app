@@ -149,3 +149,39 @@ class OrderLifecycleTests(APITestCase):
         login(self.client, "lccustomer2")
         response = self.client.get(reverse("my-order-detail", args=[self.order_id]))
         self.assertEqual(response.status_code, 404)
+
+class OrderContactPhoneTests(APITestCase):
+    def setUp(self):
+        self.market, self.category = make_market_and_category()
+        self.seller = create_user(Role.SELLER, username="phseller", email="phseller@example.com")
+        self.customer = create_user(Role.CUSTOMER, username="phcustomer", email="phcustomer@example.com",
+                                    phone="+2348011111111")
+        self.rider = create_user(Role.RIDER, username="phrider", email="phrider@example.com",
+                                 phone="+2348022222222")
+        self.order = Order.objects.create(customer=self.customer, seller=self.seller, rider=self.rider,
+                                          status=OrderStatus.ASSIGNED, delivery_address="1 Test St",
+                                          subtotal="1000.00", total="1000.00")
+
+    @staticmethod
+    def rows(response):
+        data = response.data
+        if isinstance(data, dict) and "data" in data:
+            data = data["data"]
+        return data["results"] if isinstance(data, dict) and "results" in data else data
+
+    def test_seller_sees_customer_phone(self):
+        login(self.client, "phseller")
+        rows = self.rows(self.client.get(reverse("seller-orders")))
+        self.assertEqual(rows[0]["customer_phone"], "+2348011111111")
+
+    def test_customer_sees_rider_phone(self):
+        login(self.client, "phcustomer")
+        rows = self.rows(self.client.get(reverse("my-orders")))
+        self.assertEqual(rows[0]["rider_phone"], "+2348022222222")
+
+    def test_phone_is_null_when_missing(self):
+        self.order.rider = None
+        self.order.save(update_fields=["rider"])
+        login(self.client, "phcustomer")
+        rows = self.rows(self.client.get(reverse("my-orders")))
+        self.assertIsNone(rows[0]["rider_phone"])
