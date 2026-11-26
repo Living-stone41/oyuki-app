@@ -180,10 +180,16 @@ EMAIL_USE_TLS = env("EMAIL_USE_TLS", default=True, cast=bool)
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 EMAIL_TIMEOUT = 20
-# Railway's Hobby plan blocks SMTP, so on Railway use Brevo's web API:
-#   BREVO_API_KEY=xkeysib-...   DEFAULT_FROM_EMAIL=Oyuki <a sender verified in Brevo>
+# Railway's Hobby plan blocks SMTP, so on Railway use an email service's web API.
+# Resend (what Oyuki uses):
+#   RESEND_API_KEY=re_...   DEFAULT_FROM_EMAIL=Oyuki <no-reply@a-domain-verified-in-resend>
+# Brevo also works: BREVO_API_KEY=xkeysib-...
+RESEND_API_KEY = env("RESEND_API_KEY", default="")
 BREVO_API_KEY = env("BREVO_API_KEY", default="")
-if BREVO_API_KEY:
+if RESEND_API_KEY:
+    _default_backend = "anymail.backends.resend.EmailBackend"
+    ANYMAIL = {"RESEND_API_KEY": RESEND_API_KEY}
+elif BREVO_API_KEY:
     _default_backend = "anymail.backends.brevo.EmailBackend"
     ANYMAIL = {"BREVO_API_KEY": BREVO_API_KEY}
 elif EMAIL_HOST_USER:

@@ -20,7 +20,7 @@ tzdata==2026.4
 uritemplate==4.2.0
 # Production (Railway)
 dj-database-url>=2.3
-django-anymail[brevo]>=13.0
+django-anymail[resend,brevo]>=13.0
 gunicorn>=23.0
 psycopg[binary]>=3.2
 whitenoise>=6.9

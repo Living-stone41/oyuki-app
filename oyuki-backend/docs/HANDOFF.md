@@ -90,7 +90,7 @@ Any list endpoint accepts `?page=` and `?page_size=` (max 100). Paginated respon
 - **Email** goes through Django's SMTP backend once `.env` has `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` (Gmail by default: `smtp.gmail.com:587`, TLS; use a Google *app password*). Without them emails are printed in the console. Check the setup with `python manage.py send_test_email you@example.com`. If sending fails, sign-up still succeeds (the user taps Resend code) and the other code endpoints answer 503 with a readable message.
 
 ## Known gaps (be upfront about these)
-- Gmail allows about 500 emails a day; move to a sending service (Brevo, Mailgun, Amazon SES) before launch.
+- Gmail allows about 500 emails a day; production uses Resend (`RESEND_API_KEY`, see DEPLOY_RAILWAY.md).
 - Real SMS not configured until a Termii key is added — texts print to the server console.
 - Real push notifications not configured — `notifications/services.py`'s `send_push()` logs instead of calling Firebase; needs a Firebase project + service account key.
 - No endpoints yet for MARKET_AGENT / MARKET_SUPERVISOR / MARKETER roles.

@@ -53,8 +53,8 @@ DJANGO_SUPERUSER_USERNAME=your-admin-username
 DJANGO_SUPERUSER_EMAIL=you@example.com
 DJANGO_SUPERUSER_PASSWORD=a-strong-password
 
-BREVO_API_KEY=xkeysib-...
-DEFAULT_FROM_EMAIL=Oyuki <the-sender-you-verified-in-brevo@example.com>
+RESEND_API_KEY=re_...
+DEFAULT_FROM_EMAIL=Oyuki <no-reply@your-verified-domain.com>
 
 OYUKI_BANK_NAME=...
 OYUKI_BANK_ACCOUNT_NAME=...
@@ -68,20 +68,18 @@ python -c "from django.core.management.utils import get_random_secret_key; print
 
 After the first successful deploy you can delete `DJANGO_SUPERUSER_PASSWORD`. The admin account stays.
 
-## 6. Email with Brevo
+## 6. Email with Resend
 
-Railway's Hobby plan blocks normal email sending (SMTP), so the backend uses Brevo's web API.
+Railway's Hobby plan blocks normal email sending (SMTP), so the backend uses Resend's web API.
 
-1. Sign up at brevo.com (free plan).
-2. **Senders, Domains & Dedicated IPs** → **Senders** → add the address emails should come
-   from, and confirm it from the email Brevo sends you. Use that address in `DEFAULT_FROM_EMAIL`.
-3. **SMTP & API** → **API Keys** → **Generate a new API key**. Copy it into `BREVO_API_KEY`.
-   Use an *API key* (it starts with `xkeysib-`), not an SMTP key.
-4. If Brevo emails you about an "unrecognised IP", or emails stop sending: Brevo →
-   **Security** → **Authorised IPs** and turn off IP blocking. Railway's address can change.
+1. In Resend, **Domains** → add the domain emails come from (e.g. `oyuki.com`) and add the
+   DNS records it shows at your domain provider. Wait until it says **Verified**.
+   Without a verified domain, Resend only delivers to your own Resend email address.
+2. **API Keys** → **Create API Key** (Sending access is enough). Copy it into `RESEND_API_KEY`.
+3. Set `DEFAULT_FROM_EMAIL` to an address on that domain, e.g. `Oyuki <no-reply@oyuki.com>`.
 
 Your laptop can keep using Gmail (`EMAIL_HOST_USER` / `EMAIL_HOST_PASSWORD` in `.env`).
-If `BREVO_API_KEY` is set, it's used instead.
+If `RESEND_API_KEY` is set, it's used instead. (Brevo also works: `BREVO_API_KEY`.)
 
 ## 7. Check it works
 
