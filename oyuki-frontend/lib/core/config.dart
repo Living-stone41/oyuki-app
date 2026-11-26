@@ -5,15 +5,16 @@ class AppConfig {
 
   /// Address of the Django backend, without a trailing slash.
   ///
-  /// Testing on a real phone: use your laptop's Wi-Fi IP address
-  /// (run `ipconfig` on Windows and look for "IPv4 Address"), and start
-  /// Django with `python manage.py runserver 0.0.0.0:8000`.
+  /// By default the app talks to the live server on Railway, so any build
+  /// (APK, iPhone) works out of the box.
   ///
-  /// You can also override it without editing this file:
-  ///   flutter run --dart-define=API_HOST=http://192.168.1.5:8000
+  /// To use Django on your laptop instead, pass your laptop's Wi-Fi IP
+  /// (`ipconfig` -> "IPv4 Address") and start Django with
+  /// `python manage.py runserver 0.0.0.0:8000`:
+  ///   flutter run --dart-define=API_HOST=http://192.168.101.8:8000
   static const String serverOrigin = String.fromEnvironment(
     'API_HOST',
-    defaultValue: 'http://192.168.101.8:8000',
+    defaultValue: 'https://oyuki-app-production.up.railway.app',
   );
 
   static const String apiBaseUrl = '$serverOrigin/api/v1/';

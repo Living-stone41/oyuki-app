@@ -29,6 +29,13 @@ android {
         versionName = flutter.versionName
     }
 
+    // Android's lint check crashes on the image_picker plugin when Gradle runs on
+    // Java 17. It only checks code, it doesn't change the APK, so skip it.
+    lint {
+        checkReleaseBuilds = false
+        abortOnError = false
+    }
+
     buildTypes {
         release {
             // TODO: Add your own signing config for the release build.
