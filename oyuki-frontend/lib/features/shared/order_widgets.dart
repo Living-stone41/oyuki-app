@@ -338,3 +338,65 @@ class OrderLines extends StatelessWidget {
   }
 }
 
+
+/// Notes and photos the rider posted about the package, newest first.
+class DeliveryUpdatesList extends StatelessWidget {
+  const DeliveryUpdatesList({super.key, required this.updates});
+  final List<DeliveryUpdate> updates;
+
+  @override
+  Widget build(BuildContext context) {
+    final newestFirst = updates.reversed.toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final u in newestFirst)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Padding(
+                  padding: EdgeInsets.only(top: 2),
+                  child: Icon(Icons.chat_bubble_outline_rounded, size: 18, color: AppColors.green),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(u.note, style: const TextStyle(fontSize: 14, height: 1.35)),
+                      const SizedBox(height: 2),
+                      Text(
+                        [if (u.riderName != null) u.riderName!, timeAgo(u.createdAt)].join(' · '),
+                        style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                if (u.photo != null) ...[
+                  const SizedBox(width: 10),
+                  GestureDetector(
+                    onTap: () => showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => Dialog(
+                        insetPadding: const EdgeInsets.all(16),
+                        clipBehavior: Clip.antiAlias,
+                        child: GestureDetector(
+                          onTap: () => Navigator.of(dialogContext).pop(),
+                          child: InteractiveViewer(
+                            child: NetImage(u.photo, radius: 0, fit: BoxFit.contain),
+                          ),
+                        ),
+                      ),
+                    ),
+                    child: NetImage(u.photo, width: 56, height: 56, radius: kRadius),
+                  ),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}

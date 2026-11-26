@@ -18,12 +18,6 @@ class AppConfig {
 
   static const String apiBaseUrl = '$serverOrigin/api/v1/';
 
-  // ---------------------------------------------------------------------
-  // Bank transfer details shown on the payment screen.
-  // PLACEHOLDERS: replace with Oyuki's real account before launch.
-  // (Better long term: serve these from a backend endpoint.)
-  // ---------------------------------------------------------------------
-  static const String bankName = 'Bank name (placeholder)';
-  static const String bankAccountName = 'Oyuki Marketplace (placeholder)';
-  static const String bankAccountNumber = '0000000000';
+  // Bank transfer details now come from the backend (payments/bank-details/),
+  // set in the server's .env file.
 }

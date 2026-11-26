@@ -303,6 +303,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
   final _description = TextEditingController();
   final _price = TextEditingController();
   final _quantity = TextEditingController();
+  final _prep = TextEditingController();
 
   String _unit = 'KG';
   int? _categoryId;
@@ -330,7 +331,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
 
   @override
   void dispose() {
-    for (final c in [_name, _description, _price, _quantity]) {
+    for (final c in [_name, _description, _price, _quantity, _prep]) {
       c.dispose();
     }
     super.dispose();
@@ -349,6 +350,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
           ? p.price.toStringAsFixed(0)
           : p.price.toStringAsFixed(2);
       _quantity.text = '${p.quantityAvailable}';
+      _prep.text = p.preparationMinutes?.toString() ?? '';
       _unit = unitOptions.contains(p.unit) ? p.unit : 'KG';
       _categoryId = p.categoryId;
       _marketId = p.marketId;
@@ -401,6 +403,7 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
       'price': double.parse(_price.text.replaceAll(',', '')).toStringAsFixed(2),
       'unit': _unit,
       'quantity_available': int.parse(_quantity.text),
+      'preparation_time_minutes': _prep.text.trim().isEmpty ? null : int.parse(_prep.text.trim()),
       'category': _categoryId,
       'market': _marketId,
       if (_isEdit) 'is_active': _isActive,
@@ -578,6 +581,16 @@ class _ProductFormScreenState extends ConsumerState<ProductFormScreen> {
                   ),
                 ),
               ],
+            ),
+            const _Label('Preparation time (optional)'),
+            TextFormField(
+              controller: _prep,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: const InputDecoration(
+                hintText: 'How long you need to get it ready',
+                suffixText: 'minutes',
+              ),
             ),
             const _Label('Market'),
             if (_marketId != null && !_changingMarket)

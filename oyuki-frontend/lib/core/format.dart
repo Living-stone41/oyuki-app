@@ -76,3 +76,24 @@ String timeAgo(DateTime? date) {
   if (diff.inDays < 7) return '${diff.inDays} d ago';
   return formatDate(date);
 }
+
+/// (hour: 8, minute: 0) -> "8am", (hour: 22, minute: 30) -> "10:30pm".
+String formatClock(({int hour, int minute}) time) {
+  final suffix = time.hour < 12 ? 'am' : 'pm';
+  final h = time.hour % 12 == 0 ? 12 : time.hour % 12;
+  return time.minute == 0 ? '$h$suffix' : '$h:${time.minute.toString().padLeft(2, '0')}$suffix';
+}
+
+/// "8am - 10pm", or null when the hours aren't set.
+String? hoursLabel(({int hour, int minute})? opens, ({int hour, int minute})? closes) {
+  if (opens == null || closes == null) return null;
+  return '${formatClock(opens)} - ${formatClock(closes)}';
+}
+
+/// 20 -> "20 min", 90 -> "1 hr 30 min".
+String minutesLabel(int minutes) {
+  if (minutes < 60) return '$minutes min';
+  final h = minutes ~/ 60;
+  final m = minutes % 60;
+  return m == 0 ? '$h hr' : '$h hr $m min';
+}

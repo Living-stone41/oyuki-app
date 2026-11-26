@@ -4,8 +4,10 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../auth/auth_controller.dart';
+import '../shared/account_settings.dart';
 import '../shared/shared_screens.dart';
 import 'product_screens.dart';
 
@@ -24,7 +26,7 @@ void _soon(BuildContext context, String what) => showSnack(context, '$what is co
 // -------------------------------------------------------------- profile tab
 
 /// Figma "PROFILE". Rows marked "Soon" need backend features that don't
-/// exist yet (addresses, cards, referrals, 2FA, account deletion, support).
+/// exist yet (cards, referrals).
 class CustomerProfileTab extends ConsumerWidget {
   const CustomerProfileTab({super.key});
 
@@ -47,7 +49,7 @@ class CustomerProfileTab extends ConsumerWidget {
                   radius: 46,
                   backgroundColor: AppColors.placeholder,
                   child: Text(
-                    initialsOf(user.username),
+                    initialsOf(user.displayName),
                     style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w500, color: AppColors.ink),
                   ),
                 ),
@@ -72,7 +74,7 @@ class CustomerProfileTab extends ConsumerWidget {
           ),
           const SizedBox(height: 12),
           Center(
-            child: Text(user.username, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            child: Text(user.displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           ),
           const SizedBox(height: 4),
           Center(child: Text(user.email, style: const TextStyle(color: AppColors.muted, fontSize: 13))),
@@ -91,8 +93,7 @@ class CustomerProfileTab extends ConsumerWidget {
           MenuRow(
             icon: Icons.location_on_outlined,
             label: 'Addresses',
-            soon: true,
-            onTap: () => _soon(context, 'Saved addresses'),
+            onTap: () => context.push('/customer/addresses'),
           ),
           MenuRow(
             icon: Icons.credit_card_rounded,
@@ -110,8 +111,12 @@ class CustomerProfileTab extends ConsumerWidget {
           MenuRow(
             icon: Icons.shield_outlined,
             label: '2FA Verification',
-            soon: true,
-            onTap: () => _soon(context, 'Two-factor verification'),
+            onTap: () => context.push('/customer/two-factor'),
+          ),
+          MenuRow(
+            icon: Icons.lock_outline_rounded,
+            label: 'Change password',
+            onTap: () => context.push('/customer/change-password'),
           ),
           MenuRow(
             icon: Icons.logout_rounded,
@@ -121,8 +126,8 @@ class CustomerProfileTab extends ConsumerWidget {
           MenuRow(
             icon: Icons.delete_outline_rounded,
             label: 'Delete account',
-            soon: true,
-            onTap: () => _soon(context, 'Deleting your account from the app'),
+            color: AppColors.red,
+            onTap: () => confirmDeleteAccount(context, ref),
           ),
           const MenuSectionHeader('Support'),
           MenuRow(
@@ -133,56 +138,7 @@ class CustomerProfileTab extends ConsumerWidget {
           MenuRow(
             icon: Icons.forum_outlined,
             label: 'Contact Support',
-            soon: true,
-            onTap: () => _soon(context, 'Support chat'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ---------------------------------------------------------- profile details
-
-class ProfileDetailsScreen extends ConsumerWidget {
-  const ProfileDetailsScreen({super.key});
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final user = ref.watch(authProvider).user;
-    if (user == null) return const Scaffold();
-
-    Widget field(String label, String value) => Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-            const SizedBox(height: 8),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(kRadius),
-                border: Border.all(color: AppColors.inputBorder),
-              ),
-              child: Text(value, style: const TextStyle(fontSize: 15)),
-            ),
-            const SizedBox(height: 22),
-          ],
-        );
-
-    return Scaffold(
-      appBar: AppBar(title: const Text('Profile Details')),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        children: [
-          field('Username', user.username),
-          field('Email address', user.email),
-          field('Phone number', user.phone ?? 'Not added'),
-          const SizedBox(height: 6),
-          PrimaryButton(
-            label: 'Edit profile',
-            icon: Icons.edit_outlined,
-            onPressed: () => _soon(context, 'Editing your profile'),
+            onTap: () => context.push('/customer/support'),
           ),
         ],
       ),
@@ -329,6 +285,238 @@ class SavedItemsScreen extends ConsumerWidget {
                   ],
                 ),
               ),
+      ),
+    );
+  }
+}
+
+// --------------------------------------------------------------- addresses
+
+/// Saved delivery addresses: add, edit, delete, choose the default.
+class AddressesScreen extends ConsumerWidget {
+  const AddressesScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final addresses = ref.watch(addressesProvider);
+
+    Future<void> run(Future<void> Function() action, String done) async {
+      try {
+        await action();
+        ref.invalidate(addressesProvider);
+        if (context.mounted) showSnack(context, done);
+      } catch (e) {
+        if (context.mounted) showSnack(context, e, error: true);
+      }
+    }
+
+    return Scaffold(
+      appBar: AppBar(title: const Text('Addresses')),
+      body: asyncView(
+        addresses,
+        onRetry: () => ref.invalidate(addressesProvider),
+        data: (items) => items.isEmpty
+            ? EmptyState(
+                icon: Icons.location_on_outlined,
+                title: 'No saved addresses',
+                message: 'Save where you want your orders delivered so checkout is quicker.',
+                actionLabel: 'Add address',
+                onAction: () => showAddressForm(context, ref),
+              )
+            : RefreshIndicator(
+                onRefresh: () => ref.refresh(addressesProvider.future),
+                child: ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+                  itemCount: items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 12),
+                  itemBuilder: (context, i) {
+                    final a = items[i];
+                    return AppCard(
+                      onTap: () => showAddressForm(context, ref, existing: a),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            a.isDefault ? Icons.location_on_rounded : Icons.location_on_outlined,
+                            color: AppColors.green,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(a.title,
+                                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                                    ),
+                                    if (a.isDefault) ...[
+                                      const SizedBox(width: 8),
+                                      const Pill('Default',
+                                          color: AppColors.green,
+                                          background: AppColors.greenSoft,
+                                          dot: false),
+                                    ],
+                                  ],
+                                ),
+                                const SizedBox(height: 4),
+                                Text(a.address, style: const TextStyle(color: AppColors.muted)),
+                              ],
+                            ),
+                          ),
+                          PopupMenuButton<String>(
+                            icon: const Icon(Icons.more_vert_rounded, color: AppColors.muted),
+                            onSelected: (choice) async {
+                              if (choice == 'edit') {
+                                await showAddressForm(context, ref, existing: a);
+                              } else if (choice == 'default') {
+                                await run(() => ref.read(apiProvider).setDefaultAddress(a.id),
+                                    'Default address updated');
+                              } else if (choice == 'delete') {
+                                final ok = await confirmDialog(
+                                  context,
+                                  title: 'Delete address?',
+                                  message: a.address,
+                                  confirmLabel: 'Delete',
+                                  destructive: true,
+                                );
+                                if (ok) {
+                                  await run(() => ref.read(apiProvider).deleteAddress(a.id),
+                                      'Address deleted');
+                                }
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                              if (!a.isDefault)
+                                const PopupMenuItem(value: 'default', child: Text('Make default')),
+                              const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                            ],
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+      ),
+      floatingActionButton: (addresses.asData?.value.isEmpty ?? true)
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => showAddressForm(context, ref),
+              backgroundColor: AppColors.green,
+              foregroundColor: Colors.white,
+              icon: const Icon(Icons.add_rounded),
+              label: const Text('Add address'),
+            ),
+    );
+  }
+}
+
+/// Bottom sheet to add or edit an address. Returns the saved address text.
+Future<String?> showAddressForm(BuildContext context, WidgetRef ref, {Address? existing}) {
+  return showModalBottomSheet<String>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: Colors.white,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (_) => _AddressForm(existing: existing),
+  );
+}
+
+class _AddressForm extends ConsumerStatefulWidget {
+  const _AddressForm({this.existing});
+  final Address? existing;
+
+  @override
+  ConsumerState<_AddressForm> createState() => _AddressFormState();
+}
+
+class _AddressFormState extends ConsumerState<_AddressForm> {
+  late final _label = TextEditingController(text: widget.existing?.label ?? '');
+  late final _address = TextEditingController(text: widget.existing?.address ?? '');
+  bool _makeDefault = false;
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _label.dispose();
+    _address.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final address = _address.text.trim();
+    if (address.length < 8) {
+      showSnack(context, 'Please enter the full address', error: true);
+      return;
+    }
+    setState(() => _saving = true);
+    final api = ref.read(apiProvider);
+    try {
+      final existing = widget.existing;
+      if (existing == null) {
+        await api.addAddress(address: address, label: _label.text.trim(), makeDefault: _makeDefault);
+      } else {
+        await api.updateAddress(existing.id, address: address, label: _label.text.trim());
+        if (_makeDefault) await api.setDefaultAddress(existing.id);
+      }
+      ref.invalidate(addressesProvider);
+      if (mounted) Navigator.of(context).pop(address);
+    } catch (e) {
+      if (mounted) showSnack(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.existing != null;
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(editing ? 'Edit address' : 'New address',
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              const FieldLabel('Label (optional)'),
+              TextField(
+                controller: _label,
+                textCapitalization: TextCapitalization.words,
+                decoration: const InputDecoration(hintText: 'Home, Office...'),
+              ),
+              const FieldLabel('Address'),
+              TextField(
+                controller: _address,
+                minLines: 2,
+                maxLines: 3,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(
+                  hintText: 'e.g. No 15 Dosunmu Street, Orile Agege, Lagos',
+                ),
+              ),
+              if (!(widget.existing?.isDefault ?? false))
+                CheckboxListTile(
+                  value: _makeDefault,
+                  onChanged: (v) => setState(() => _makeDefault = v ?? false),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  activeColor: AppColors.green,
+                  title: const Text('Use as my default address', style: TextStyle(fontSize: 14)),
+                ),
+              const SizedBox(height: 12),
+              PrimaryButton(label: 'Save address', loading: _saving, onPressed: _save),
+            ],
+          ),
+        ),
       ),
     );
   }

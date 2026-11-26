@@ -50,6 +50,9 @@ Any list endpoint accepts `?page=` and `?page_size=` (max 100). Paginated respon
 | `/payments/initiate/`, `/my-payments/`, `/upload-proof/` | Own only | — | — | — | — | — |
 | `/payments/admin-payments/*`, `/review/` | — | — | Yes | Yes | — | — |
 | `/notifications/*`, `/devices/*` | Own only | Own only | Own only | Own only | Own only | Own only |
+| `/accounts/phone/*`, `/accounts/two-factor/` | Own only | Own only | Own only | Own only | Own only | Own only |
+| `/support/tickets/*` | Own only | Own only | Own only | Own only | Own only | Own only |
+| `/support/staff/tickets/*` | — | — | Yes | Yes | Yes | — |
 | `/accounts/admin-ping/` | — | — | Yes | — | — | — |
 
 **MARKET_AGENT, MARKET_SUPERVISOR, and MARKETER** exist as valid roles (auth accepts them; accounts are created in Django admin, and `accounts/permissions.py` already has `IsMarketAgent`, `IsMarketSupervisor`, `IsMarketer` ready to use) but **no dedicated endpoints exist for them yet** — this was out of scope for the phases built so far. Flag this explicitly to whoever picks this up next.
@@ -74,8 +77,21 @@ Any list endpoint accepts `?page=` and `?page_size=` (max 100). Paginated respon
 - **Live location.** `POST /orders/rider-orders/<id>/location/` `{latitude, longitude}` while OUT_FOR_DELIVERY (the app should send it every 15–30 seconds). Orders include `rider_location` `{latitude, longitude, updated_at}` only while OUT_FOR_DELIVERY, otherwise `null`. The customer app polls the order; there is no websocket yet.
 - **Promo banners.** `GET /marketplace/banners/` (public, not paginated). Manage them in Django admin → Promo banners: title, subtitle, image, optional link (`CATEGORY` / `PRODUCT` / `STORE` + id), order, active flag, optional start/end dates.
 
+## Support tickets and two-step login added in "Batch 3"
+- **Support tickets** (`support` app). `GET/POST /support/tickets/` `{subject, category, order?, message, attachment?}` (multipart for a photo; `order` must be one the user is on). `GET /support/tickets/<id>/` returns the messages. `POST /support/tickets/<id>/messages/` `{body, attachment?}` (reopens a closed ticket). `POST /support/tickets/<id>/close/`.
+  Categories: ORDER, PAYMENT, DELIVERY, ACCOUNT, STORE, OTHER. Statuses: OPEN (waiting for Oyuki), ANSWERED, CLOSED.
+- **Staff answer** in Django admin → Support tickets (type in the empty message row and save), or through `/support/staff/tickets/` (list, `?status=`), `<id>/`, `<id>/messages/`, `<id>/status/`, for ADMIN, ACCOUNT_OFFICER, LOGISTICS_ADMIN or `is_staff`. The user is notified of every staff reply, and ADMIN users of every new ticket.
+- **Oyuki Assistant (chat), placeholder.** `POST /support/chat/` `{message, history: [{from: "user"|"bot", text}]}` returns `{reply, suggestions, offer_handoff}`. The answers come from keyword rules in `support/chatbot.py`; replace `get_reply()` there with an AI model or a live-chat service later, and the app needs no change. `POST /support/chat/handoff/` `{history, order?}` turns the chat into a support ticket (transcript as the first message) so staff take over.
+- **Two-step login.** `POST /accounts/two-factor/` `{method: NONE|EMAIL|SMS, password}`. SMS needs a verified phone: `POST /accounts/phone/send-code/`, then `POST /accounts/phone/verify/` `{code}`. Changing the phone number un-verifies it, and SMS falls back to EMAIL.
+  With it on, `POST /accounts/login/` returns `{two_factor_required: true, challenge, method, sent_to}` and **no tokens**. Then `POST /accounts/login/verify-code/` `{challenge, code}` returns the usual tokens + user. `POST /accounts/login/resend-code/` `{challenge}` (30 s wait). The challenge is signed and lasts 10 minutes.
+  `/accounts/me/` now includes `phone_verified` and `two_factor_method`.
+- **SMS** goes through Termii (`common/sms.py`) when `.env` has `TERMII_API_KEY` (and `TERMII_SENDER_ID`, `TERMII_BASE_URL` from the Termii dashboard, `TERMII_CHANNEL` = `dnd` by default, which needs a DND-approved sender ID). Without a key, texts are printed in the server console.
+- **SMS is "coming soon"**: until `TERMII_API_KEY` is set, choosing SMS and phone verification answer 400, and `/accounts/me/` has `sms_codes_available: false` so the app shows "Coming soon". Adding the key switches it on with no code change.
+- **Email** goes through Django's SMTP backend once `.env` has `EMAIL_HOST_USER` and `EMAIL_HOST_PASSWORD` (Gmail by default: `smtp.gmail.com:587`, TLS; use a Google *app password*). Without them emails are printed in the console. Check the setup with `python manage.py send_test_email you@example.com`. If sending fails, sign-up still succeeds (the user taps Resend code) and the other code endpoints answer 503 with a readable message.
+
 ## Known gaps (be upfront about these)
-- Real email delivery not configured — OTPs print to the server console (`EMAIL_BACKEND` in settings).
+- Gmail allows about 500 emails a day; move to a sending service (Brevo, Mailgun, Amazon SES) before launch.
+- Real SMS not configured until a Termii key is added — texts print to the server console.
 - Real push notifications not configured — `notifications/services.py`'s `send_push()` logs instead of calling Firebase; needs a Firebase project + service account key.
 - No endpoints yet for MARKET_AGENT / MARKET_SUPERVISOR / MARKETER roles.
 - Rider ratings are stored (`OrderReview.rider_rating`) but not shown anywhere yet.
@@ -88,4 +104,4 @@ Any list endpoint accepts `?page=` and `?page_size=` (max 100). Paginated respon
 python manage.py migrate
 python manage.py runserver
 python manage.py test   # full suite
-```
+```

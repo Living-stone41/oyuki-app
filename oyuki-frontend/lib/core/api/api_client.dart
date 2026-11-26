@@ -54,6 +54,7 @@ class ApiClient {
     'accounts/login/',
     'accounts/register/',
     'accounts/verify-otp/',
+    'accounts/resend-otp/',
     'accounts/forgot-password/',
     'accounts/reset-password/',
     'accounts/refresh/',

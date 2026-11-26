@@ -78,14 +78,19 @@ class CustomerHomeTab extends ConsumerWidget {
     final user = ref.watch(authProvider).user;
     final categories = ref.watch(categoriesProvider);
     final products = ref.watch(productsProvider(_latest));
-    final addresses = ref.watch(pastAddressesProvider);
+    final saved = ref.watch(addressesProvider).asData?.value ?? const <Address>[];
+    final past = ref.watch(pastAddressesProvider);
+    final deliverTo = saved.isNotEmpty ? saved.first.address : (past.isEmpty ? null : past.first);
 
     Future<void> refresh() async {
       ref.invalidate(categoriesProvider);
+      ref.invalidate(bannersProvider);
+      ref.invalidate(addressesProvider);
       ref.invalidate(cartProvider);
       ref.invalidate(myOrdersProvider);
       ref.invalidate(unreadCountProvider);
-      await ref.refresh(productsProvider(_latest).future);
+      ref.invalidate(productsProvider(_latest));
+      await ref.read(productsProvider(_latest).future);
     }
 
     return SafeArea(
@@ -105,7 +110,7 @@ class CustomerHomeTab extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            '${greeting()}, ${user?.username ?? ''}',
+                            '${greeting()}, ${user?.displayName ?? ''}',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w600),
@@ -117,28 +122,38 @@ class CustomerHomeTab extends ConsumerWidget {
                               const Icon(Icons.location_on, color: AppColors.green, size: 18),
                               const SizedBox(width: 6),
                               Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      addresses.isEmpty ? 'Deliver to' : addresses.first,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 14),
-                                    ),
-                                    Text(
-                                      addresses.isEmpty
-                                          ? 'Add your address at checkout'
-                                          : 'Last delivery address',
-                                      style: const TextStyle(color: AppColors.muted, fontSize: 12),
-                                    ),
-                                  ],
+                                child: InkWell(
+                                  onTap: () => context.push('/customer/addresses'),
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        deliverTo ?? 'Deliver to',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 14),
+                                      ),
+                                      Text(
+                                        saved.isNotEmpty
+                                            ? 'Default delivery address'
+                                            : (deliverTo == null
+                                                ? 'Tap to add your address'
+                                                : 'Last delivery address'),
+                                        style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ],
                           ),
                         ],
                       ),
+                    ),
+                    IconButton(
+                      tooltip: 'Chat with us',
+                      onPressed: () => context.push('/customer/chat'),
+                      icon: const Icon(Icons.support_agent_rounded, color: AppColors.green),
                     ),
                     const NotificationBell(),
                     const CartButton(),
@@ -176,6 +191,7 @@ class CustomerHomeTab extends ConsumerWidget {
                         separatorBuilder: (_, _) => const SizedBox(width: 4),
                         itemBuilder: (context, i) => CategoryTile(
                           name: items[i].name,
+                          imageUrl: items[i].image,
                           size: 60,
                           onTap: () => context.push(
                             '/customer/products?category=${items[i].id}&title=${Uri.encodeQueryComponent(items[i].name)}',
@@ -222,57 +238,112 @@ class CustomerHomeTab extends ConsumerWidget {
   }
 }
 
-/// PLACEHOLDER promo banner: there is no promotions endpoint yet, so the
-/// slides are plain green cards (no pictures). Replace [_slides] with data
-/// from the backend once promotions exist.
-class PromoBanner extends StatefulWidget {
+/// Home promo slides. They come from Django admin (Promo banners); until
+/// any are added, three plain green placeholder slides are shown.
+class PromoBanner extends ConsumerStatefulWidget {
   const PromoBanner({super.key});
 
   @override
-  State<PromoBanner> createState() => _PromoBannerState();
+  ConsumerState<PromoBanner> createState() => _PromoBannerState();
 }
 
-class _PromoBannerState extends State<PromoBanner> {
+class _PromoBannerState extends ConsumerState<PromoBanner> {
   int _page = 0;
 
-  static const _slides = [
-    ('Fresh from the market', 'Farm produce delivered to your door', AppColors.green),
-    ('Weekly deals', 'Promotions are coming soon', AppColors.greenDark),
-    ('Sell on Oyuki', 'Reach more customers in your area', Color(0xFF2E7D5B)),
+  static const _placeholders = [
+    PromoSlide(id: 0, title: 'Fresh from the market', subtitle: 'Farm produce delivered to your door',
+        image: null, linkType: 'NONE', linkId: null),
+    PromoSlide(id: 0, title: 'Weekly deals', subtitle: 'Promotions are coming soon',
+        image: null, linkType: 'NONE', linkId: null),
+    PromoSlide(id: 0, title: 'Sell on Oyuki', subtitle: 'Reach more customers in your area',
+        image: null, linkType: 'NONE', linkId: null),
   ];
+
+  static const _colors = [AppColors.green, AppColors.greenDark, Color(0xFF2E7D5B)];
+
+  void _open(PromoSlide slide) {
+    final id = slide.linkId;
+    if (id == null) return;
+    switch (slide.linkType) {
+      case 'CATEGORY':
+        context.push('/customer/products?category=$id&title=${Uri.encodeQueryComponent(slide.title)}');
+      case 'PRODUCT':
+        context.push('/customer/product/$id');
+      case 'STORE':
+        context.push('/customer/store/$id');
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
+    final fromServer = ref.watch(bannersProvider).asData?.value ?? const <PromoSlide>[];
+    final slides = fromServer.isEmpty ? _placeholders : fromServer;
+    final page = _page.clamp(0, slides.length - 1).toInt();
+
     return Column(
       children: [
         SizedBox(
           height: 130,
           child: PageView.builder(
-            itemCount: _slides.length,
+            itemCount: slides.length,
             onPageChanged: (i) => setState(() => _page = i),
             itemBuilder: (context, i) {
-              final (title, subtitle, color) = _slides[i];
-              return Container(
-                margin: const EdgeInsets.symmetric(horizontal: 2),
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(12)),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Text(title,
-                              style: const TextStyle(
-                                  color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-                          const SizedBox(height: 6),
-                          Text(subtitle, style: const TextStyle(color: Colors.white70)),
-                        ],
+              final slide = slides[i];
+              final hasImage = slide.image != null;
+              return GestureDetector(
+                onTap: () => _open(slide),
+                child: Container(
+                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: _colors[i % _colors.length],
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      if (hasImage) ...[
+                        NetImage(slide.image, radius: 0, icon: Icons.local_offer_outlined),
+                        // Darken the left side so white text stays readable.
+                        const DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [Color(0xAA000000), Color(0x00000000)],
+                            ),
+                          ),
+                        ),
+                      ],
+                      Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(slide.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                          color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                                  if (slide.subtitle.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Text(slide.subtitle,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(color: Colors.white70)),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (!hasImage)
+                              const Icon(Icons.local_offer_outlined, color: Colors.white54, size: 52),
+                          ],
+                        ),
                       ),
-                    ),
-                    const Icon(Icons.local_offer_outlined, color: Colors.white54, size: 52),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },
@@ -282,14 +353,14 @@ class _PromoBannerState extends State<PromoBanner> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            for (var i = 0; i < _slides.length; i++)
+            for (var i = 0; i < slides.length; i++)
               AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 margin: const EdgeInsets.symmetric(horizontal: 3),
-                width: i == _page ? 18 : 6,
+                width: i == page ? 18 : 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: i == _page ? AppColors.green : AppColors.border,
+                  color: i == page ? AppColors.green : AppColors.border,
                   borderRadius: BorderRadius.circular(3),
                 ),
               ),
@@ -385,6 +456,7 @@ class _SearchTabState extends ConsumerState<SearchTab> {
             separatorBuilder: (_, _) => const SizedBox(width: 2),
             itemBuilder: (context, i) => CategoryTile(
               name: categories[i].name,
+              imageUrl: categories[i].image,
               size: 58,
               onTap: () => context.push(
                 '/customer/products?category=${categories[i].id}&title=${Uri.encodeQueryComponent(categories[i].name)}',
@@ -571,6 +643,17 @@ class _CustomerOrderCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           OrderLines(order: order, maxItems: 2),
+          if (order.canReview) ...[
+            const SizedBox(height: 10),
+            const Row(
+              children: [
+                Icon(Icons.star_outline_rounded, color: AppColors.star, size: 18),
+                SizedBox(width: 6),
+                Text('Delivered. Tap to rate your order',
+                    style: TextStyle(color: AppColors.green, fontSize: 13)),
+              ],
+            ),
+          ],
         ],
       ),
     );

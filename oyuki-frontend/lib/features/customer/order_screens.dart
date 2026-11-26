@@ -1,11 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/api/json.dart';
-import '../../core/config.dart';
 import '../../core/format.dart';
+import '../../core/launch.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/models.dart';
@@ -33,7 +36,8 @@ class _CustomerOrderScreenState extends ConsumerState<CustomerOrderScreen> {
     Future<void> refresh() async {
       ref.invalidate(myPaymentsProvider);
       ref.invalidate(myOrdersProvider);
-      await ref.refresh(myOrderProvider(widget.orderId).future);
+      ref.invalidate(myOrderProvider(widget.orderId));
+      await ref.read(myOrderProvider(widget.orderId).future);
     }
 
     return Scaffold(
@@ -48,7 +52,7 @@ class _CustomerOrderScreenState extends ConsumerState<CustomerOrderScreen> {
             children: [
               _Segmented(live: _live, onChanged: (v) => setState(() => _live = v)),
               const SizedBox(height: 28),
-              if (_live) const _LiveTrackingSoon() else ..._summary(o),
+              if (_live) _LiveTracking(order: o) else ..._summary(o),
             ],
           ),
         ),
@@ -111,7 +115,17 @@ class _CustomerOrderScreenState extends ConsumerState<CustomerOrderScreen> {
       _TrackingTimeline(order: o),
       if (o.riderName != null) ...[
         const SizedBox(height: 26),
-        _RiderCard(name: o.riderName!),
+        _RiderCard(name: o.riderName!, phone: o.riderPhone),
+      ],
+      if (o.deliveryUpdates.isNotEmpty) ...[
+        const SizedBox(height: 26),
+        const Text('Updates from your rider', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 12),
+        DeliveryUpdatesList(updates: o.deliveryUpdates),
+      ],
+      if (o.canReview || o.review != null) ...[
+        const SizedBox(height: 14),
+        _ReviewCard(order: o),
       ],
       const SizedBox(height: 26),
       Row(
@@ -128,6 +142,14 @@ class _CustomerOrderScreenState extends ConsumerState<CustomerOrderScreen> {
       const Text('Order Summary', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
       const SizedBox(height: 8),
       OrderLines(order: o, maxItems: 100),
+      const SizedBox(height: 16),
+      Center(
+        child: TextButton.icon(
+          onPressed: () => context.push('/customer/support/new?order=${o.id}'),
+          icon: const Icon(Icons.headset_mic_outlined),
+          label: const Text('Get help with this order'),
+        ),
+      ),
     ];
   }
 }
@@ -174,19 +196,117 @@ class _Segmented extends StatelessWidget {
   }
 }
 
-class _LiveTrackingSoon extends StatelessWidget {
-  const _LiveTrackingSoon();
+/// Where the rider is. The rider app sends its position every ~20 seconds
+/// while out for delivery; this tab re-checks the order at the same pace.
+class _LiveTracking extends ConsumerStatefulWidget {
+  const _LiveTracking({required this.order});
+  final Order order;
+
+  @override
+  ConsumerState<_LiveTracking> createState() => _LiveTrackingState();
+}
+
+class _LiveTrackingState extends ConsumerState<_LiveTracking> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (mounted && widget.order.status == OrderStatuses.outForDelivery) {
+        ref.invalidate(myOrderProvider(widget.order.id));
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
-      padding: EdgeInsets.only(top: 40),
-      child: EmptyState(
-        icon: Icons.map_outlined,
-        title: 'Live tracking is coming soon',
-        message: "You'll be able to follow your rider on a map here. "
-            'For now, check the Summary for each update.',
-      ),
+    final o = widget.order;
+    if (o.status != OrderStatuses.outForDelivery) {
+      final (title, message) = switch (o.status) {
+        OrderStatuses.delivered => ('Order delivered', 'This order has already arrived.'),
+        OrderStatuses.rejected || OrderStatuses.cancelled =>
+          ('Nothing to track', 'This order was closed before delivery.'),
+        _ => (
+            'Not on the way yet',
+            "You'll see your rider's location here once they pick up your order.",
+          ),
+      };
+      return Padding(
+        padding: const EdgeInsets.only(top: 40),
+        child: EmptyState(icon: Icons.map_outlined, title: title, message: message),
+      );
+    }
+
+    final loc = o.riderLocation;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const Text('Your order is on the way!', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
+        const SizedBox(height: 18),
+        AppCard(
+          child: loc == null
+              ? const Row(
+                  children: [
+                    SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text("Waiting for your rider's location...",
+                          style: TextStyle(color: AppColors.muted)),
+                    ),
+                  ],
+                )
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(Icons.delivery_dining_rounded, color: AppColors.green),
+                        SizedBox(width: 8),
+                        Text("Rider's location", style: TextStyle(fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text('Updated ${timeAgo(loc.updatedAt)}',
+                        style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                    const SizedBox(height: 14),
+                    PrimaryButton(
+                      label: 'See rider on map',
+                      icon: Icons.map_outlined,
+                      onPressed: () => openMap(context, loc.latitude, loc.longitude),
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 14),
+        AppCard(
+          onTap: () => openAddressInMap(context, o.deliveryAddress),
+          child: Row(
+            children: [
+              const Icon(Icons.location_on_outlined, color: AppColors.green),
+              const SizedBox(width: 8),
+              Expanded(child: Text(o.deliveryAddress)),
+              const Icon(Icons.open_in_new_rounded, size: 18, color: AppColors.muted),
+            ],
+          ),
+        ),
+        if (o.riderName != null) ...[
+          const SizedBox(height: 14),
+          _RiderCard(name: o.riderName!, phone: o.riderPhone),
+        ],
+        if (o.deliveryUpdates.isNotEmpty) ...[
+          const SizedBox(height: 20),
+          const Text('Updates from your rider', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+          const SizedBox(height: 12),
+          DeliveryUpdatesList(updates: o.deliveryUpdates),
+        ],
+      ],
     );
   }
 }
@@ -292,12 +412,12 @@ class _TrackingTimeline extends StatelessWidget {
 }
 
 class _RiderCard extends StatelessWidget {
-  const _RiderCard({required this.name});
+  const _RiderCard({required this.name, required this.phone});
   final String name;
+  final String? phone;
 
   @override
   Widget build(BuildContext context) {
-    void soon() => showSnack(context, 'Calling and messaging your rider is coming soon');
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -321,13 +441,14 @@ class _RiderCard extends StatelessWidget {
               children: [
                 Text(name, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w500)),
                 const SizedBox(height: 2),
-                const Text('Your delivery rider', style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                Text(phone ?? 'Your delivery rider',
+                    style: const TextStyle(color: AppColors.muted, fontSize: 13)),
                 const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: soon,
+                        onPressed: phone == null ? null : () => textNumber(context, phone),
                         style: FilledButton.styleFrom(minimumSize: const Size(0, 34)),
                         icon: const Icon(Icons.chat_bubble_outline_rounded, size: 16),
                         label: const Text('Message', style: TextStyle(fontSize: 13)),
@@ -336,7 +457,7 @@ class _RiderCard extends StatelessWidget {
                     const SizedBox(width: 10),
                     Expanded(
                       child: FilledButton.icon(
-                        onPressed: soon,
+                        onPressed: phone == null ? null : () => callNumber(context, phone),
                         style: FilledButton.styleFrom(minimumSize: const Size(0, 34)),
                         icon: const Icon(Icons.call_outlined, size: 16),
                         label: const Text('Call', style: TextStyle(fontSize: 13)),
@@ -523,14 +644,16 @@ class _PaymentSectionState extends ConsumerState<PaymentSection> {
   }
 }
 
-class _BankDetails extends StatelessWidget {
+/// Oyuki's bank account, from the server (payments/bank-details/).
+class _BankDetails extends ConsumerWidget {
   const _BankDetails({required this.amount, this.reference});
 
   final double amount;
   final String? reference;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final bank = ref.watch(bankDetailsProvider);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -539,9 +662,31 @@ class _BankDetails extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w500),
         ),
         const SizedBox(height: 6),
-        const InfoRow('Bank', AppConfig.bankName),
-        const InfoRow('Account name', AppConfig.bankAccountName),
-        const _CopyRow(label: 'Account number', value: AppConfig.bankAccountNumber),
+        bank.when(
+          loading: () => const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: LinearProgressIndicator(),
+          ),
+          error: (e, _) => TextButton(
+            onPressed: () => ref.invalidate(bankDetailsProvider),
+            child: const Text("Couldn't load the bank details. Tap to retry"),
+          ),
+          data: (details) => details == null
+              ? const Padding(
+                  padding: EdgeInsets.symmetric(vertical: 6),
+                  child: Text(
+                    "Oyuki's bank details haven't been set up yet. Please contact support before paying.",
+                    style: TextStyle(color: AppColors.red, fontSize: 13),
+                  ),
+                )
+              : Column(
+                  children: [
+                    InfoRow('Bank', details.bankName),
+                    InfoRow('Account name', details.accountName),
+                    _CopyRow(label: 'Account number', value: details.accountNumber),
+                  ],
+                ),
+        ),
         InfoRow('Amount', naira(amount), bold: true),
         if (reference != null) ...[
           _CopyRow(label: 'Reference', value: reference!),
@@ -575,6 +720,187 @@ class _CopyRow extends StatelessWidget {
           },
         ),
       ],
+    );
+  }
+}
+
+// ------------------------------------------------------------------ reviews
+
+/// "How was your order?" once delivered, or the customer's review.
+class _ReviewCard extends StatelessWidget {
+  const _ReviewCard({required this.order});
+  final Order order;
+
+  @override
+  Widget build(BuildContext context) {
+    final review = order.review;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.greenSoft,
+        borderRadius: BorderRadius.circular(kRadius),
+      ),
+      child: review == null
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('How was your order?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                Text('Rate ${order.sellerName} to help other shoppers.',
+                    style: const TextStyle(color: AppColors.muted)),
+                const SizedBox(height: 12),
+                PrimaryButton(
+                  label: 'Rate your order',
+                  icon: Icons.star_outline_rounded,
+                  onPressed: () => showModalBottomSheet<void>(
+                    context: context,
+                    isScrollControlled: true,
+                    backgroundColor: Colors.white,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+                    ),
+                    builder: (_) => ReviewSheet(order: order),
+                  ),
+                ),
+              ],
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Your review', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    const Text('Store  ', style: TextStyle(color: AppColors.muted)),
+                    StarRow(review.storeRating),
+                  ],
+                ),
+                if (review.riderRating != null) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      const Text('Rider  ', style: TextStyle(color: AppColors.muted)),
+                      StarRow(review.riderRating!),
+                    ],
+                  ),
+                ],
+                if (review.comment.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Text(review.comment),
+                ],
+              ],
+            ),
+    );
+  }
+}
+
+/// Rate the store (required), the rider and each item (optional).
+class ReviewSheet extends ConsumerStatefulWidget {
+  const ReviewSheet({super.key, required this.order});
+  final Order order;
+
+  @override
+  ConsumerState<ReviewSheet> createState() => _ReviewSheetState();
+}
+
+class _ReviewSheetState extends ConsumerState<ReviewSheet> {
+  int _store = 0;
+  int _rider = 0;
+  final Map<int, int> _products = {};
+  final _comment = TextEditingController();
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _comment.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (_store == 0) {
+      showSnack(context, 'Tap the stars to rate the store', error: true);
+      return;
+    }
+    setState(() => _sending = true);
+    final o = widget.order;
+    try {
+      await ref.read(apiProvider).reviewOrder(
+            o.id,
+            storeRating: _store,
+            riderRating: _rider == 0 ? null : _rider,
+            comment: _comment.text.trim(),
+            productRatings: Map.of(_products)..removeWhere((_, v) => v == 0),
+          );
+      ref.invalidate(myOrderProvider(o.id));
+      ref.invalidate(myOrdersProvider);
+      if (o.items.isNotEmpty) ref.invalidate(productProvider);
+      if (!mounted) return;
+      showSnack(context, 'Thanks for your review!');
+      Navigator.of(context).pop();
+    } catch (e) {
+      if (mounted) showSnack(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final o = widget.order;
+    // One row per product (an order can list the same product once).
+    final items = {for (final i in o.items) i.productId: i.productName};
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SafeArea(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.85),
+          child: ListView(
+            shrinkWrap: true,
+            padding: const EdgeInsets.fromLTRB(16, 20, 16, 16),
+            children: [
+              const Text('Rate your order', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w600)),
+              const SizedBox(height: 18),
+              Text(o.sellerName, style: const TextStyle(fontWeight: FontWeight.w600)),
+              const SizedBox(height: 4),
+              StarPicker(value: _store, onChanged: (v) => setState(() => _store = v)),
+              if (o.riderName != null) ...[
+                const SizedBox(height: 16),
+                Text('Your rider, ${o.riderName}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 4),
+                StarPicker(value: _rider, size: 30, onChanged: (v) => setState(() => _rider = v)),
+              ],
+              if (items.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                const Text('Items (optional)', style: TextStyle(fontWeight: FontWeight.w600)),
+                for (final e in items.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(e.value)),
+                        StarPicker(
+                          value: _products[e.key] ?? 0,
+                          size: 24,
+                          onChanged: (v) => setState(() => _products[e.key] = v),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+              const SizedBox(height: 16),
+              TextField(
+                controller: _comment,
+                minLines: 2,
+                maxLines: 4,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: const InputDecoration(hintText: 'Anything to add? (optional)'),
+              ),
+              const SizedBox(height: 16),
+              PrimaryButton(label: 'Send review', loading: _sending, onPressed: _send),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

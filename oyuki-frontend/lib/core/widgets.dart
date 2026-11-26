@@ -472,6 +472,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.below,
   });
 
   final IconData icon;
@@ -479,6 +480,9 @@ class EmptyState extends StatelessWidget {
   final String? message;
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// Optional extra widget under the button.
+  final Widget? below;
 
   @override
   Widget build(BuildContext context) {
@@ -515,6 +519,7 @@ class EmptyState extends StatelessWidget {
                 child: PrimaryButton(label: actionLabel!, onPressed: onAction),
               ),
             ],
+            ?below,
           ],
         ),
       ),
@@ -872,14 +877,22 @@ class SearchBox extends StatelessWidget {
   }
 }
 
-/// Pastel square with an icon, used for product categories. Categories have
-/// no pictures in the backend, so the icon is picked from the name.
+/// Square tile for a product category. Shows the category's picture when
+/// one was uploaded in Django admin, otherwise a pastel square with an icon
+/// picked from the name.
 class CategoryTile extends StatelessWidget {
-  const CategoryTile({super.key, required this.name, required this.onTap, this.size = 66});
+  const CategoryTile({
+    super.key,
+    required this.name,
+    required this.onTap,
+    this.size = 66,
+    this.imageUrl,
+  });
 
   final String name;
   final VoidCallback onTap;
   final double size;
+  final String? imageUrl;
 
   static const _palette = [
     (Color(0xFFB9C6DE), Color(0xFF3C5A8C)),
@@ -929,12 +942,15 @@ class CategoryTile extends StatelessWidget {
         width: size + 18,
         child: Column(
           children: [
-            Container(
-              width: size,
-              height: size,
-              decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
-              child: Icon(iconFor(name), color: fg, size: size * 0.5),
-            ),
+            if (imageUrl != null)
+              NetImage(imageUrl, width: size, height: size, radius: 4, icon: iconFor(name))
+            else
+              Container(
+                width: size,
+                height: size,
+                decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(4)),
+                child: Icon(iconFor(name), color: fg, size: size * 0.5),
+              ),
             const SizedBox(height: 6),
             Text(
               name,
@@ -1015,6 +1031,87 @@ class MenuRow extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+// ------------------------------------------------------------------ ratings
+
+/// "★ 4.5 (120)". Shows "New" when nobody has rated yet.
+class RatingLabel extends StatelessWidget {
+  const RatingLabel({super.key, required this.rating, required this.count, this.size = 13});
+
+  final double? rating;
+  final int count;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(Icons.star_rounded, color: AppColors.star, size: size + 3),
+        const SizedBox(width: 3),
+        Text(
+          rating == null ? 'New' : rating!.toStringAsFixed(1),
+          style: TextStyle(fontSize: size, fontWeight: FontWeight.w600),
+        ),
+        if (count > 0)
+          Text(' ($count)', style: TextStyle(fontSize: size, color: AppColors.muted)),
+      ],
+    );
+  }
+}
+
+/// Five stars, read-only.
+class StarRow extends StatelessWidget {
+  const StarRow(this.stars, {super.key, this.size = 16});
+  final int stars;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= 5; i++)
+          Icon(
+            i <= stars ? Icons.star_rounded : Icons.star_outline_rounded,
+            color: i <= stars ? AppColors.star : AppColors.faint,
+            size: size,
+          ),
+      ],
+    );
+  }
+}
+
+/// Five tappable stars for leaving a rating. 0 = not rated yet.
+class StarPicker extends StatelessWidget {
+  const StarPicker({super.key, required this.value, required this.onChanged, this.size = 36});
+
+  final int value;
+  final ValueChanged<int> onChanged;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= 5; i++)
+          InkResponse(
+            onTap: () => onChanged(i),
+            radius: size * 0.6,
+            child: Padding(
+              padding: const EdgeInsets.all(2),
+              child: Icon(
+                i <= value ? Icons.star_rounded : Icons.star_outline_rounded,
+                color: i <= value ? AppColors.star : AppColors.faint,
+                size: size,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

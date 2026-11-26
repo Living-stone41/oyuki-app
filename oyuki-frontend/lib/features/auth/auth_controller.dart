@@ -56,10 +56,27 @@ class AuthController extends Notifier<AuthState> {
     state = AuthState.signedOut;
   }
 
-  Future<void> login(String username, String password) async {
+  /// Signs in, or returns a [LoginChallenge] when two-step login is on:
+  /// then call [verifyLoginCode] with the code the user received.
+  Future<LoginChallenge?> login(String username, String password) async {
     final result = await _api.login(username.trim(), password);
-    await _tokens.save(access: result.tokens.access, refresh: result.tokens.refresh);
-    state = AuthState.signedIn(result.user);
+    if (result.challenge != null) return result.challenge;
+    await _tokens.save(access: result.tokens!.access, refresh: result.tokens!.refresh);
+    state = AuthState.signedIn(result.user!);
+    return null;
+  }
+
+  Future<void> verifyLoginCode(String challenge, String code) async {
+    final result = await _api.verifyLoginCode(challenge, code.trim());
+    await _tokens.save(access: result.tokens!.access, refresh: result.tokens!.refresh);
+    state = AuthState.signedIn(result.user!);
+  }
+
+  Future<LoginChallenge> resendLoginCode(String challenge) => _api.resendLoginCode(challenge);
+
+  /// After the server changed the user (phone verified, two-step login).
+  void replaceUser(AppUser user) {
+    if (state.status == AuthStatus.signedIn) state = AuthState.signedIn(user);
   }
 
   Future<({int userId, String? debugOtp})> register({
@@ -83,6 +100,24 @@ class AuthController extends Notifier<AuthState> {
     await _tokens.save(access: tokens.access, refresh: tokens.refresh);
     final user = await _api.me();
     state = AuthState.signedIn(user);
+  }
+
+  Future<String?> resendOtp(int userId) => _api.resendOtp(userId);
+
+  /// Saves profile changes and updates the signed-in user everywhere.
+  Future<void> updateProfile({String? fullName, String? email, String? phone}) async {
+    final user = await _api.updateProfile(fullName: fullName, email: email, phone: phone);
+    state = AuthState.signedIn(user);
+  }
+
+  Future<void> changePassword(String oldPassword, String newPassword) =>
+      _api.changePassword(oldPassword, newPassword);
+
+  /// Deletes the account on the server, then signs out on this phone.
+  Future<void> deleteAccount(String password) async {
+    await _api.deleteAccount(password);
+    await _tokens.clear();
+    state = AuthState.signedOut;
   }
 
   Future<String?> forgotPassword(String email) => _api.forgotPassword(email.trim());

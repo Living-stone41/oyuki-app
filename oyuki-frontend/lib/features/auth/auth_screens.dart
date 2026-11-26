@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -6,6 +8,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
+import '../../data/models.dart';
 import 'auth_controller.dart';
 
 /// Passed to the OTP screen after registering.
@@ -140,13 +143,12 @@ class _PasswordField extends StatefulWidget {
     required this.controller,
     this.validator,
     this.onSubmitted,
-    this.hint = '••••••••••••',
   });
 
   final TextEditingController controller;
   final FormFieldValidator<String>? validator;
   final ValueChanged<String>? onSubmitted;
-  final String hint;
+  String get hint => '••••••••••••';
 
   @override
   State<_PasswordField> createState() => _PasswordFieldState();
@@ -231,8 +233,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (!_form.currentState!.validate()) return;
     setState(() => _busy = true);
     try {
-      await ref.read(authProvider.notifier).login(_username.text, _password.text);
-      // The router moves to the right home screen automatically.
+      final challenge = await ref.read(authProvider.notifier).login(_username.text, _password.text);
+      // Signed in: the router moves to the right home screen automatically.
+      // Two-step login: ask for the code first.
+      if (challenge != null && mounted) context.push('/login-code', extra: challenge);
     } catch (e) {
       if (mounted) showSnack(context, e, error: true);
     } finally {
@@ -432,6 +436,55 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
   String _code = '';
   bool _busy = false;
 
+  /// The server makes you wait 30 seconds between codes.
+  static const _wait = 30;
+  int _secondsLeft = _wait;
+  Timer? _timer;
+  bool _resending = false;
+  late String? _devCode = widget.args?.debugOtp;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCountdown();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startCountdown() {
+    _timer?.cancel();
+    setState(() => _secondsLeft = _wait);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _secondsLeft--);
+      if (_secondsLeft <= 0) t.cancel();
+    });
+  }
+
+  Future<void> _resend() async {
+    final args = widget.args;
+    if (args == null || _resending || _secondsLeft > 0) return;
+    setState(() => _resending = true);
+    try {
+      final code = await ref.read(authProvider.notifier).resendOtp(args.userId);
+      if (!mounted) return;
+      setState(() => _devCode = code ?? _devCode);
+      showSnack(context, 'We sent you a new code');
+      _startCountdown();
+    } catch (e) {
+      if (mounted) showSnack(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _resending = false);
+    }
+  }
+
   Future<void> _submit() async {
     final args = widget.args;
     if (args == null || _busy) return;
@@ -480,12 +533,22 @@ class _OtpScreenState extends ConsumerState<OtpScreen> {
           onChanged: (c) => setState(() => _code = c),
           onCompleted: (_) => _submit(),
         ),
-        if (kDebugMode && args.debugOtp != null)
-          _DevCodeHint(code: args.debugOtp!, onUse: () => _boxes.currentState?.setCode(args.debugOtp!)),
+        if (kDebugMode && _devCode != null)
+          _DevCodeHint(code: _devCode!, onUse: () => _boxes.currentState?.setCode(_devCode!)),
         const SizedBox(height: 16),
-        const Text(
-          "Didn't get it? Check your spam folder.",
-          style: TextStyle(color: AppColors.muted, fontSize: 14),
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                "Didn't get it? Check your spam folder.",
+                style: TextStyle(color: AppColors.muted, fontSize: 14),
+              ),
+            ),
+            TextButton(
+              onPressed: _secondsLeft > 0 || _resending ? null : _resend,
+              child: Text(_secondsLeft > 0 ? 'Resend in ${_secondsLeft}s' : 'Resend code'),
+            ),
+          ],
         ),
         const SizedBox(height: 8),
         GestureDetector(
@@ -642,5 +705,143 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
           ],
         );
     }
+  }
+}
+
+// --------------------------------------------------------- two-step login
+
+/// Second step of login: the code we emailed or texted.
+class LoginCodeScreen extends ConsumerStatefulWidget {
+  const LoginCodeScreen({super.key, required this.challenge});
+  final LoginChallenge? challenge;
+
+  @override
+  ConsumerState<LoginCodeScreen> createState() => _LoginCodeScreenState();
+}
+
+class _LoginCodeScreenState extends ConsumerState<LoginCodeScreen> {
+  final _boxes = GlobalKey<OtpBoxesState>();
+  late LoginChallenge? _challenge = widget.challenge;
+  String _code = '';
+  bool _busy = false;
+  bool _resending = false;
+  int _secondsLeft = 30;
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _startCountdown();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _startCountdown() {
+    _timer?.cancel();
+    setState(() => _secondsLeft = 30);
+    _timer = Timer.periodic(const Duration(seconds: 1), (t) {
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
+      setState(() => _secondsLeft--);
+      if (_secondsLeft <= 0) t.cancel();
+    });
+  }
+
+  Future<void> _submit() async {
+    final challenge = _challenge;
+    if (challenge == null || _busy) return;
+    if (_code.length != 6) {
+      showSnack(context, 'Enter the 6-digit code', error: true);
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await ref.read(authProvider.notifier).verifyLoginCode(challenge.challenge, _code);
+      // Signed in: the router opens the home screen.
+    } catch (e) {
+      if (mounted) showSnack(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _resend() async {
+    final challenge = _challenge;
+    if (challenge == null || _resending || _secondsLeft > 0) return;
+    setState(() => _resending = true);
+    try {
+      final next = await ref.read(authProvider.notifier).resendLoginCode(challenge.challenge);
+      if (!mounted) return;
+      setState(() => _challenge = next);
+      showSnack(context, 'We sent you a new code');
+      _startCountdown();
+    } catch (e) {
+      if (mounted) showSnack(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _resending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final challenge = _challenge;
+    if (challenge == null) {
+      return Scaffold(
+        appBar: AppBar(),
+        body: EmptyState(
+          icon: Icons.lock_clock_outlined,
+          title: 'Log in again',
+          message: 'Your login code has expired.',
+          actionLabel: 'Go to log in',
+          onAction: () => context.go('/login'),
+        ),
+      );
+    }
+    final bySms = challenge.method == 'SMS';
+    return _AuthScaffold(
+      title: 'Enter your code',
+      subtitle: Text.rich(TextSpan(children: [
+        TextSpan(text: bySms ? 'We texted a six-digit code to\n' : 'We emailed a six-digit code to\n'),
+        TextSpan(
+          text: challenge.sentTo,
+          style: const TextStyle(color: AppColors.ink, fontWeight: FontWeight.w600),
+        ),
+      ])),
+      children: [
+        OtpBoxes(
+          key: _boxes,
+          onChanged: (c) => setState(() => _code = c),
+          onCompleted: (_) => _submit(),
+        ),
+        if (kDebugMode && challenge.debugCode != null)
+          _DevCodeHint(
+            code: challenge.debugCode!,
+            onUse: () => _boxes.currentState?.setCode(challenge.debugCode!),
+          ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                bySms ? "Didn't get it? It can take a minute." : "Didn't get it? Check your spam folder.",
+                style: const TextStyle(color: AppColors.muted, fontSize: 14),
+              ),
+            ),
+            TextButton(
+              onPressed: _secondsLeft > 0 || _resending ? null : _resend,
+              child: Text(_secondsLeft > 0 ? 'Resend in ${_secondsLeft}s' : 'Resend code'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 28),
+        PrimaryButton(label: 'Log In', loading: _busy, onPressed: _submit),
+      ],
+    );
   }
 }

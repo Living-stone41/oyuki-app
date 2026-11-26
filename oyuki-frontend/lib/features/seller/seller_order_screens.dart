@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/api/json.dart';
 import '../../core/format.dart';
+import '../../core/launch.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/models.dart';
@@ -339,6 +340,20 @@ class SellerOrderScreen extends ConsumerWidget {
                     ),
                   ],
                 ),
+                if (order.customerPhone != null) ...[
+                  const SizedBox(height: 4),
+                  InkWell(
+                    onTap: () => callNumber(context, order.customerPhone),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.call_outlined, size: 16, color: AppColors.green),
+                        const SizedBox(width: 6),
+                        Text(order.customerPhone!,
+                            style: const TextStyle(color: AppColors.green, fontSize: 13)),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 4),
                 Row(
                   children: [
@@ -391,7 +406,9 @@ class SellerOrderScreen extends ConsumerWidget {
                     _Note('You rejected this order: ${order.rejectReason}', color: AppColors.red),
                   if (order.status == OrderStatuses.accepted)
                     const _Note('Waiting for Oyuki to hand this order to a delivery partner.'),
-                  if (order.riderName != null) _Note('Delivery partner: ${order.riderName}'),
+                  if (order.riderName != null)
+                    _Note('Delivery partner: ${order.riderName}'
+                        '${order.riderPhone == null ? '' : ' · ${order.riderPhone}'}'),
                   const SizedBox(height: 8),
                   const Text('Progress', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
                   const SizedBox(height: 12),

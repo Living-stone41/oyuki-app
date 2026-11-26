@@ -43,6 +43,20 @@ final storeProductsProvider = FutureProvider.autoDispose.family<List<Product>, i
   (ref, sellerId) => ref.watch(apiProvider).products(seller: sellerId),
 );
 
+/// Store page header: name, pictures, hours, rating.
+final storeProvider = FutureProvider.autoDispose.family<StoreProfile, int>(
+  (ref, sellerId) => ref.watch(apiProvider).store(sellerId),
+);
+
+final storeReviewsProvider = FutureProvider.autoDispose.family<List<StoreReview>, int>(
+  (ref, sellerId) => ref.watch(apiProvider).storeReviews(sellerId),
+);
+
+/// Promo slides for the home screen (empty list = show the built-in placeholders).
+final bannersProvider = FutureProvider.autoDispose<List<PromoSlide>>(
+  (ref) => ref.watch(apiProvider).banners(),
+);
+
 final statesProvider = FutureProvider.autoDispose<List<Place>>(
   (ref) => ref.watch(apiProvider).states(),
 );
@@ -76,6 +90,18 @@ final myOrderProvider = FutureProvider.autoDispose.family<Order, int>(
   (ref, id) => ref.watch(apiProvider).myOrder(id),
 );
 
+/// Saved delivery addresses, default first.
+final addressesProvider = FutureProvider<List<Address>>((ref) async {
+  if (_userId(ref) == null) return const [];
+  return ref.watch(apiProvider).addresses();
+});
+
+/// Oyuki's bank account for transfers. null until it's set on the server.
+final bankDetailsProvider = FutureProvider.autoDispose<BankDetails?>((ref) async {
+  if (_userId(ref) == null) return null;
+  return ref.watch(apiProvider).bankDetails();
+});
+
 final myPaymentsProvider = FutureProvider.autoDispose<List<Payment>>((ref) async {
   if (_userId(ref) == null) return const [];
   return ref.watch(apiProvider).myPayments();
@@ -86,6 +112,12 @@ final myPaymentsProvider = FutureProvider.autoDispose<List<Payment>>((ref) async
 final sellerOrdersProvider = FutureProvider.autoDispose<List<Order>>((ref) async {
   if (_userId(ref) == null) return const [];
   return ref.watch(apiProvider).sellerOrders();
+});
+
+/// The seller's own store settings.
+final myStoreProvider = FutureProvider.autoDispose<StoreProfile>((ref) async {
+  _userId(ref);
+  return ref.watch(apiProvider).myStore();
 });
 
 final myProductsProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
@@ -99,6 +131,17 @@ final riderOrdersProvider = FutureProvider.autoDispose<List<Order>>((ref) async 
   if (_userId(ref) == null) return const [];
   return ref.watch(apiProvider).riderOrders();
 });
+
+// ---------------------------------------------------------------- support
+
+final myTicketsProvider = FutureProvider.autoDispose<List<SupportTicket>>((ref) async {
+  if (_userId(ref) == null) return const [];
+  return ref.watch(apiProvider).tickets();
+});
+
+final ticketProvider = FutureProvider.autoDispose.family<SupportTicket, int>(
+  (ref, id) => ref.watch(apiProvider).ticket(id),
+);
 
 // ---------------------------------------------------------- notifications
 
@@ -154,8 +197,8 @@ class RecentSearches extends Notifier<List<String>> {
   }
 }
 
-/// Delivery addresses the customer used before (from their orders), newest
-/// first. The backend has no saved-address book yet.
+/// Delivery addresses the customer used on past orders, newest first.
+/// Used as a fallback on the home screen when nothing is saved yet.
 final pastAddressesProvider = Provider.autoDispose<List<String>>((ref) {
   final orders = ref.watch(myOrdersProvider).asData?.value ?? const <Order>[];
   final sorted = [...orders]

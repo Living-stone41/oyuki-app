@@ -23,10 +23,21 @@ class AccountStatus(models.TextChoices):
     SUSPENDED = "SUSPENDED", "Suspended"
 
 
+class TwoFactorMethod(models.TextChoices):
+    NONE = "NONE", "Off"
+    EMAIL = "EMAIL", "Code by email"
+    SMS = "SMS", "Code by text message"
+
+
 class User(AbstractUser):
     role = models.CharField(max_length=32, choices=Role.choices)
     status = models.CharField(max_length=16, choices=AccountStatus.choices, default=AccountStatus.PENDING)
     phone = models.CharField(max_length=20, blank=True, null=True, unique=True)
+    # Set once the user typed the code we texted to `phone`.
+    phone_verified = models.BooleanField(default=False)
+    # Two-step login: after the password, a code by email or SMS.
+    two_factor_method = models.CharField(max_length=8, choices=TwoFactorMethod.choices,
+                                         default=TwoFactorMethod.NONE)
 
     def __str__(self):
         return f"{self.username} ({self.role})"

@@ -2,7 +2,7 @@ from rest_framework import serializers
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 
-from .models import Address, Role
+from .models import Address, Role, TwoFactorMethod
 
 User = get_user_model()
 
@@ -56,14 +56,22 @@ class RegisterSerializer(serializers.ModelSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     full_name = serializers.SerializerMethodField()
+    # False until an SMS company is set up: the app shows "Coming soon".
+    sms_codes_available = serializers.SerializerMethodField()
 
     class Meta:
         model = User
-        fields = ["id", "username", "full_name", "email", "phone", "role", "status"]
+        fields = ["id", "username", "full_name", "email", "phone", "phone_verified",
+                  "two_factor_method", "sms_codes_available", "role", "status"]
         read_only_fields = fields
 
     def get_full_name(self, obj) -> str:
         return obj.get_full_name()
+
+    def get_sms_codes_available(self, obj) -> bool:
+        from common.sms import sms_enabled
+
+        return sms_enabled()
 
 
 class UpdateProfileSerializer(serializers.ModelSerializer):
@@ -90,6 +98,11 @@ class UpdateProfileSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         if "full_name" in validated_data:
             instance.first_name, instance.last_name = split_full_name(validated_data.pop("full_name"))
+        if "phone" in validated_data and validated_data["phone"] != instance.phone:
+            # A new number has to be confirmed again before codes go to it.
+            instance.phone_verified = False
+            if instance.two_factor_method == TwoFactorMethod.SMS:
+                instance.two_factor_method = TwoFactorMethod.EMAIL
         for field, value in validated_data.items():
             setattr(instance, field, value)
         instance.save()
@@ -146,3 +159,23 @@ class AddressSerializer(serializers.ModelSerializer):
         fields = ["id", "label", "address", "latitude", "longitude", "is_default",
                   "created_at", "updated_at"]
         read_only_fields = ["id", "created_at", "updated_at"]
+
+
+class VerifyPhoneSerializer(serializers.Serializer):
+    code = serializers.CharField(max_length=6)
+
+
+class SetTwoFactorSerializer(serializers.Serializer):
+    """Turn two-step login on (EMAIL / SMS) or off (NONE). Needs the password."""
+
+    method = serializers.ChoiceField(choices=TwoFactorMethod.choices)
+    password = serializers.CharField(write_only=True)
+
+
+class TwoFactorLoginSerializer(serializers.Serializer):
+    challenge = serializers.CharField()
+    code = serializers.CharField(max_length=6)
+
+
+class TwoFactorResendSerializer(serializers.Serializer):
+    challenge = serializers.CharField()

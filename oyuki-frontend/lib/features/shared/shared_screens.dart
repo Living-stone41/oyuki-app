@@ -8,6 +8,7 @@ import '../../core/widgets.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../auth/auth_controller.dart';
+import 'account_settings.dart';
 
 class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
@@ -73,14 +74,14 @@ class ProfileScreen extends ConsumerWidget {
               radius: 46,
               backgroundColor: AppColors.placeholder,
               child: Text(
-                user.username.isEmpty ? '?' : user.username.substring(0, 1).toUpperCase(),
+                user.displayName.isEmpty ? '?' : user.displayName.substring(0, 1).toUpperCase(),
                 style: const TextStyle(fontSize: 32, fontWeight: FontWeight.w500, color: AppColors.ink),
               ),
             ),
           ),
           const SizedBox(height: 12),
           Center(
-            child: Text(user.username, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+            child: Text(user.displayName, style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
           ),
           const SizedBox(height: 4),
           Center(child: Text(user.email, style: const TextStyle(color: AppColors.muted, fontSize: 13))),
@@ -95,14 +96,41 @@ class ProfileScreen extends ConsumerWidget {
             onTap: () => context.push('${user.homePath}/notifications'),
           ),
           MenuRow(
+            icon: Icons.person_outline_rounded,
+            label: 'Profile details',
+            onTap: () => context.push('${user.homePath}/profile-details'),
+          ),
+          MenuRow(
             icon: Icons.phone_outlined,
-            label: user.phone ?? 'No phone number',
-            onTap: () {},
+            label: user.phone ?? 'Add your phone number',
+            onTap: () => context.push('${user.homePath}/profile-details'),
+          ),
+          const MenuSectionHeader('Security'),
+          MenuRow(
+            icon: Icons.lock_outline_rounded,
+            label: 'Change password',
+            onTap: () => context.push('${user.homePath}/change-password'),
+          ),
+          MenuRow(
+            icon: Icons.shield_outlined,
+            label: 'Two-step login',
+            onTap: () => context.push('${user.homePath}/two-factor'),
+          ),
+          MenuRow(
+            icon: Icons.headset_mic_outlined,
+            label: 'Support',
+            onTap: () => context.push('${user.homePath}/support'),
           ),
           MenuRow(
             icon: Icons.logout_rounded,
             label: 'Sign Out',
             onTap: () => confirmLogout(context, ref),
+          ),
+          MenuRow(
+            icon: Icons.delete_outline_rounded,
+            label: 'Delete account',
+            color: AppColors.red,
+            onTap: () => confirmDeleteAccount(context, ref),
           ),
         ],
       ),
@@ -173,7 +201,8 @@ class NotificationsScreen extends ConsumerWidget {
 
     Future<void> refresh() async {
       ref.invalidate(unreadCountProvider);
-      await ref.refresh(notificationsProvider.future);
+      ref.invalidate(notificationsProvider);
+      await ref.read(notificationsProvider.future);
     }
 
     Future<void> open(AppNotification n) async {
@@ -184,8 +213,11 @@ class NotificationsScreen extends ConsumerWidget {
           ref.invalidate(unreadCountProvider);
         } catch (_) {}
       }
-      if (n.entityType == 'order' && n.entityId != null && user != null && context.mounted) {
+      if (n.entityId == null || user == null || !context.mounted) return;
+      if (n.entityType == 'order') {
         context.push('${user.homePath}/orders/${n.entityId}');
+      } else if (n.entityType == 'ticket') {
+        context.push('${user.homePath}/support/${n.entityId}');
       }
     }
 

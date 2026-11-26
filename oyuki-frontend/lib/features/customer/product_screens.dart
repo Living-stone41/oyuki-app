@@ -64,11 +64,12 @@ class ProductCard extends ConsumerWidget {
                 Positioned.fill(
                   child: NetImage(p.thumbnail, radius: kRadius, icon: Icons.eco_outlined),
                 ),
-                if (!p.inStock)
-                  const Positioned(
+                if (!p.inStock || !p.storeIsOpen)
+                  Positioned(
                     left: 6,
                     top: 6,
-                    child: Pill('Sold out', color: AppColors.red, background: AppColors.redSoft),
+                    child: Pill(p.inStock ? 'Store closed' : 'Sold out',
+                        color: AppColors.red, background: AppColors.redSoft),
                   ),
               ],
             ),
@@ -81,11 +82,18 @@ class ProductCard extends ConsumerWidget {
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w500),
           ),
           const SizedBox(height: 2),
-          Text(
-            p.sellerName,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(color: AppColors.muted, fontSize: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  p.sellerName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppColors.muted, fontSize: 12),
+                ),
+              ),
+              if (p.reviewCount > 0) RatingLabel(rating: p.rating, count: 0, size: 11),
+            ],
           ),
           const SizedBox(height: 4),
           Row(
@@ -110,9 +118,9 @@ class ProductCard extends ConsumerWidget {
                 tooltip: 'Add to cart',
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
-                onPressed: p.inStock ? () => addToCart(context, ref, p, 1) : null,
+                onPressed: p.canOrder ? () => addToCart(context, ref, p, 1) : null,
                 icon: Icon(Icons.add_rounded,
-                    size: 28, color: p.inStock ? AppColors.green : AppColors.faint),
+                    size: 28, color: p.canOrder ? AppColors.green : AppColors.faint),
               ),
             ],
           ),
@@ -180,6 +188,7 @@ class CategoryScreen extends ConsumerWidget {
                       for (final c in items)
                         CategoryTile(
                           name: c.name,
+                          imageUrl: c.image,
                           onTap: () => context.push(
                             '/customer/products?category=${c.id}&title=${Uri.encodeQueryComponent(c.name)}',
                           ),
@@ -251,7 +260,8 @@ class ProductListScreen extends ConsumerWidget {
 
 // ---------------------------------------------------------------- store page
 
-/// A seller's "store": all their products, filterable by category.
+/// Figma "STORE PAGE": banner, logo, name, rating, hours and prep time,
+/// then the store's items by category, plus a Reviews tab.
 class StoreScreen extends ConsumerStatefulWidget {
   const StoreScreen({super.key, required this.sellerId, this.name});
 
@@ -264,20 +274,29 @@ class StoreScreen extends ConsumerStatefulWidget {
 
 class _StoreScreenState extends ConsumerState<StoreScreen> {
   String? _category; // null = All
+  bool _showReviews = false;
 
   @override
   Widget build(BuildContext context) {
+    final store = ref.watch(storeProvider(widget.sellerId)).asData?.value;
     final products = ref.watch(storeProductsProvider(widget.sellerId));
     final loaded = products.asData?.value ?? const <Product>[];
-    final storeName = widget.name ??
+    final storeName = store?.storeName ??
+        widget.name ??
         (loaded.isNotEmpty ? loaded.first.sellerName : 'Store');
     final categories = loaded.map((p) => p.categoryName).where((c) => c.isNotEmpty).toSet().toList()
       ..sort();
     final shown = _category == null ? loaded : loaded.where((p) => p.categoryName == _category).toList();
+    final hours = hoursLabel(store?.opensAt, store?.closesAt);
 
     return Scaffold(
       body: RefreshIndicator(
-        onRefresh: () => ref.refresh(storeProductsProvider(widget.sellerId).future),
+        onRefresh: () async {
+          ref.invalidate(storeProvider(widget.sellerId));
+          ref.invalidate(storeReviewsProvider(widget.sellerId));
+          ref.invalidate(storeProductsProvider(widget.sellerId));
+          await ref.read(storeProductsProvider(widget.sellerId).future);
+        },
         child: CustomScrollView(
           slivers: [
             SliverAppBar(
@@ -298,24 +317,26 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
               ),
               actions: const [CartButton(), SizedBox(width: 4)],
               flexibleSpace: FlexibleSpaceBar(
-                background: Container(
-                  decoration: const BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [AppColors.greenSoft, Color(0xFFCFE6D8)],
-                    ),
-                  ),
-                  alignment: Alignment.center,
-                  child: Text(
-                    storeName.isEmpty ? '?' : storeName[0].toUpperCase(),
-                    style: const TextStyle(
-                      fontSize: 64,
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.green,
-                    ),
-                  ),
-                ),
+                background: store?.banner != null
+                    ? NetImage(store!.banner, radius: 0, icon: Icons.storefront_outlined)
+                    : Container(
+                        decoration: const BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topLeft,
+                            end: Alignment.bottomRight,
+                            colors: [AppColors.greenSoft, Color(0xFFCFE6D8)],
+                          ),
+                        ),
+                        alignment: Alignment.center,
+                        child: Text(
+                          storeName.isEmpty ? '?' : storeName[0].toUpperCase(),
+                          style: const TextStyle(
+                            fontSize: 64,
+                            fontWeight: FontWeight.w800,
+                            color: AppColors.green,
+                          ),
+                        ),
+                      ),
               ),
             ),
             SliverPadding(
@@ -326,18 +347,57 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                   children: [
                     Row(
                       children: [
+                        if (store?.logo != null) ...[
+                          NetImage(store!.logo, width: 44, height: 44, radius: 22,
+                              icon: Icons.storefront_outlined),
+                          const SizedBox(width: 10),
+                        ],
                         Flexible(
                           child: Text(storeName,
                               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w600)),
                         ),
                         const SizedBox(width: 6),
                         const Icon(Icons.verified_rounded, color: AppColors.green, size: 16),
+                        const Spacer(),
+                        if (store != null)
+                          InkWell(
+                            onTap: () => setState(() => _showReviews = true),
+                            child: RatingLabel(rating: store.rating, count: store.reviewCount),
+                          ),
                       ],
                     ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${loaded.length} ${loaded.length == 1 ? 'item' : 'items'} available',
-                      style: const TextStyle(color: AppColors.muted, fontSize: 13),
+                    if (store != null && !store.isOpen) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(10),
+                        decoration: BoxDecoration(
+                          color: AppColors.redSoft,
+                          borderRadius: BorderRadius.circular(kRadius),
+                        ),
+                        child: const Text(
+                          "This store is closed right now. You can browse, but you can't order until it opens.",
+                          style: TextStyle(color: AppColors.red, fontSize: 13),
+                        ),
+                      ),
+                    ],
+                    if ((store?.description ?? '').isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(store!.description,
+                          style: const TextStyle(color: AppColors.muted, fontSize: 13, height: 1.4)),
+                    ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 16,
+                      runSpacing: 6,
+                      children: [
+                        if (hours != null) _StoreFact(Icons.schedule_rounded, hours),
+                        if (store?.preparationMinutes != null)
+                          _StoreFact(Icons.timer_outlined,
+                              'Ready in ${minutesLabel(store!.preparationMinutes!)}'),
+                        _StoreFact(Icons.inventory_2_outlined,
+                            '${loaded.length} ${loaded.length == 1 ? 'item' : 'items'}'),
+                      ],
                     ),
                     const SizedBox(height: 18),
                     SizedBox(
@@ -345,11 +405,28 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                       child: ListView(
                         scrollDirection: Axis.horizontal,
                         children: [
-                          _StoreTab(label: 'All', selected: _category == null,
-                              onTap: () => setState(() => _category = null)),
+                          _StoreTab(
+                            label: 'All',
+                            selected: !_showReviews && _category == null,
+                            onTap: () => setState(() {
+                              _showReviews = false;
+                              _category = null;
+                            }),
+                          ),
                           for (final c in categories)
-                            _StoreTab(label: c, selected: _category == c,
-                                onTap: () => setState(() => _category = c)),
+                            _StoreTab(
+                              label: c,
+                              selected: !_showReviews && _category == c,
+                              onTap: () => setState(() {
+                                _showReviews = false;
+                                _category = c;
+                              }),
+                            ),
+                          _StoreTab(
+                            label: 'Reviews',
+                            selected: _showReviews,
+                            onTap: () => setState(() => _showReviews = true),
+                          ),
                         ],
                       ),
                     ),
@@ -358,37 +435,114 @@ class _StoreScreenState extends ConsumerState<StoreScreen> {
                 ),
               ),
             ),
-            ...products.when<List<Widget>>(
-              loading: () => const [
-                SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(40), child: LoadingView())),
-              ],
-              error: (e, _) => [
-                SliverToBoxAdapter(
-                  child: ErrorView(
-                    error: e,
-                    onRetry: () => ref.invalidate(storeProductsProvider(widget.sellerId)),
-                  ),
-                ),
-              ],
-              data: (_) => [
-                if (shown.isEmpty)
-                  const SliverToBoxAdapter(
-                    child: EmptyState(icon: Icons.storefront_outlined, title: 'Nothing here yet'),
-                  )
-                else
-                  SliverPadding(
-                    padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                    sliver: SliverList.separated(
-                      itemCount: shown.length,
-                      separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.divider),
-                      itemBuilder: (context, i) => _StoreItemRow(product: shown[i]),
+            if (_showReviews)
+              _ReviewsSliver(sellerId: widget.sellerId)
+            else
+              ...products.when<List<Widget>>(
+                loading: () => const [
+                  SliverToBoxAdapter(child: Padding(padding: EdgeInsets.all(40), child: LoadingView())),
+                ],
+                error: (e, _) => [
+                  SliverToBoxAdapter(
+                    child: ErrorView(
+                      error: e,
+                      onRetry: () => ref.invalidate(storeProductsProvider(widget.sellerId)),
                     ),
                   ),
-              ],
-            ),
+                ],
+                data: (_) => [
+                  if (shown.isEmpty)
+                    const SliverToBoxAdapter(
+                      child: EmptyState(icon: Icons.storefront_outlined, title: 'Nothing here yet'),
+                    )
+                  else
+                    SliverPadding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 24),
+                      sliver: SliverList.separated(
+                        itemCount: shown.length,
+                        separatorBuilder: (_, _) => const Divider(height: 1, color: AppColors.divider),
+                        itemBuilder: (context, i) => _StoreItemRow(product: shown[i]),
+                      ),
+                    ),
+                ],
+              ),
           ],
         ),
       ),
+    );
+  }
+}
+
+class _StoreFact extends StatelessWidget {
+  const _StoreFact(this.icon, this.text);
+  final IconData icon;
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 16, color: AppColors.green),
+          const SizedBox(width: 4),
+          Text(text, style: const TextStyle(fontSize: 13)),
+        ],
+      );
+}
+
+/// Customer reviews of a store.
+class _ReviewsSliver extends ConsumerWidget {
+  const _ReviewsSliver({required this.sellerId});
+  final int sellerId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reviews = ref.watch(storeReviewsProvider(sellerId));
+    return reviews.when(
+      loading: () => const SliverToBoxAdapter(
+        child: Padding(padding: EdgeInsets.all(40), child: LoadingView()),
+      ),
+      error: (e, _) => SliverToBoxAdapter(
+        child: ErrorView(error: e, onRetry: () => ref.invalidate(storeReviewsProvider(sellerId))),
+      ),
+      data: (items) => items.isEmpty
+          ? const SliverToBoxAdapter(
+              child: EmptyState(
+                icon: Icons.star_outline_rounded,
+                title: 'No reviews yet',
+                message: 'Customers can rate this store after their order is delivered.',
+              ),
+            )
+          : SliverPadding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+              sliver: SliverList.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const Divider(height: 24, color: AppColors.border),
+                itemBuilder: (context, i) {
+                  final r = items[i];
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(r.customerName,
+                                style: const TextStyle(fontWeight: FontWeight.w600)),
+                          ),
+                          Text(formatDate(r.createdAt),
+                              style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      StarRow(r.rating),
+                      if (r.comment.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        Text(r.comment, style: const TextStyle(height: 1.4)),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
     );
   }
 }
@@ -490,7 +644,8 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
       } else {
         await api.removeFromWishlist(existing.id);
       }
-      await ref.refresh(wishlistProvider.future);
+      ref.invalidate(wishlistProvider);
+      await ref.read(wishlistProvider.future);
     } catch (e) {
       if (mounted) showSnack(context, e, error: true);
     } finally {
@@ -539,6 +694,15 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                 sliver: SliverList.list(
                   children: [
                     Text(p.name, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
+                    const SizedBox(height: 4),
+                    RatingLabel(rating: p.rating, count: p.reviewCount),
+                    if (!p.storeIsOpen) ...[
+                      const SizedBox(height: 10),
+                      const Text(
+                        "This store is closed right now, so you can't order this item yet.",
+                        style: TextStyle(color: AppColors.red, fontSize: 13),
+                      ),
+                    ],
                     if (p.description.isNotEmpty) ...[
                       const SizedBox(height: 6),
                       Text(p.description,
@@ -575,6 +739,8 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                               : 'Out of stock',
                         ),
                         if (p.marketName != null) _InfoChip(Icons.location_on_outlined, p.marketName!),
+                        if (p.preparationMinutes != null)
+                          _InfoChip(Icons.timer_outlined, 'Ready in ${minutesLabel(p.preparationMinutes!)}'),
                       ],
                     ),
                     if (presets.isNotEmpty) ...[
@@ -649,9 +815,11 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: PrimaryButton(
-                          label: p.inStock ? 'Add to cart' : 'Out of stock',
+                          label: !p.storeIsOpen
+                              ? 'Store closed'
+                              : (p.inStock ? 'Add to cart' : 'Out of stock'),
                           loading: _adding,
-                          onPressed: p.inStock
+                          onPressed: p.canOrder
                               ? () async {
                                   setState(() => _adding = true);
                                   await addToCart(context, ref, p, _quantity);

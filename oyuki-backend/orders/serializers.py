@@ -56,6 +56,7 @@ class OrderSerializer(serializers.ModelSerializer):
     status_history = OrderStatusHistorySerializer(many=True, read_only=True)
     customer_name = serializers.CharField(source="customer.username", read_only=True)
     seller_name = serializers.CharField(source="seller.username", read_only=True)
+    store_name = serializers.SerializerMethodField()
     rider_name = serializers.CharField(source="rider.username", read_only=True)
     customer_phone = serializers.SerializerMethodField()
     rider_phone = serializers.SerializerMethodField()
@@ -63,7 +64,7 @@ class OrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ["id", "customer", "customer_name", "customer_phone", "seller", "seller_name",
+        fields = ["id", "customer", "customer_name", "customer_phone", "seller", "seller_name", "store_name",
                   "rider", "rider_name", "rider_phone", "status", "delivery_address",
                   "delivery_fee", "subtotal", "total", "payment_status",
                   "reject_reason", "items", "status_history", "delivery_updates",
@@ -73,6 +74,12 @@ class OrderSerializer(serializers.ModelSerializer):
     # Phone numbers let the seller/rider reach the customer and the customer
     # call their rider. Only people on the order can see it (the order views
     # already restrict who can load an order).
+    def get_store_name(self, obj) -> str:
+        from marketplace.models import store_profile_for
+
+        store = store_profile_for(obj.seller)
+        return store.display_name if store else obj.seller.username
+
     def get_customer_phone(self, obj) -> str | None:
         return obj.customer.phone or None
 

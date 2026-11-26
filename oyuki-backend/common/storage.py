@@ -32,3 +32,7 @@ def promo_banner_path(instance, filename):
 
 def delivery_photo_path(instance, filename):
     return safe_upload_path(filename, "delivery_updates")
+
+
+def support_attachment_path(instance, filename):
+    return safe_upload_path(filename, "support")

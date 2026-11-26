@@ -21,8 +21,10 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   final Set<int> _busy = {};
   final _newAddress = TextEditingController();
 
-  /// Index into the past addresses, or -1 for "new address".
-  int? _addressIndex;
+  /// Id of the chosen saved address, or -1 for "new address".
+  /// null = not chosen yet (use the default).
+  int? _addressId;
+  bool _saveNewAddress = true;
   bool _placing = false;
 
   @override
@@ -35,7 +37,8 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     setState(() => _busy.add(itemId));
     try {
       await action();
-      await ref.refresh(cartProvider.future);
+      ref.invalidate(cartProvider);
+      await ref.read(cartProvider.future);
     } catch (e) {
       if (mounted) showSnack(context, e, error: true);
     } finally {
@@ -43,22 +46,35 @@ class _CartScreenState extends ConsumerState<CartScreen> {
     }
   }
 
-  String _chosenAddress(List<String> past) {
-    final index = _addressIndex ?? (past.isEmpty ? -1 : 0);
-    return index >= 0 && index < past.length ? past[index] : _newAddress.text.trim();
+  int _selectedId(List<Address> saved) {
+    final id = _addressId;
+    if (id != null && (id == -1 || saved.any((a) => a.id == id))) return id;
+    return saved.isEmpty ? -1 : saved.first.id;
   }
 
-  Future<void> _placeOrder(List<String> past) async {
-    final address = _chosenAddress(past);
+  Future<void> _placeOrder(List<Address> saved) async {
+    final id = _selectedId(saved);
+    final isNew = id == -1;
+    final address = isNew
+        ? _newAddress.text.trim()
+        : saved.firstWhere((a) => a.id == id).address;
     if (address.length < 8) {
       showSnack(context, 'Please enter your full delivery address', error: true);
       return;
     }
     setState(() => _placing = true);
+    final api = ref.read(apiProvider);
     try {
-      final orders = await ref.read(apiProvider).checkout(address);
+      final orders = await api.checkout(address);
       ref.invalidate(cartProvider);
       ref.invalidate(myOrdersProvider);
+      if (isNew && _saveNewAddress) {
+        // Nice to have: don't fail the order if saving the address fails.
+        try {
+          await api.addAddress(address: address);
+          ref.invalidate(addressesProvider);
+        } catch (_) {}
+      }
       if (!mounted) return;
       await _showSuccess(orders);
     } catch (e) {
@@ -127,9 +143,9 @@ class _CartScreenState extends ConsumerState<CartScreen> {
   @override
   Widget build(BuildContext context) {
     final cart = ref.watch(cartProvider);
-    final past = ref.watch(pastAddressesProvider);
+    final saved = ref.watch(addressesProvider).asData?.value ?? const <Address>[];
     final api = ref.read(apiProvider);
-    final addressIndex = _addressIndex ?? (past.isEmpty ? -1 : 0);
+    final selectedId = _selectedId(saved);
 
     return Scaffold(
       appBar: AppBar(title: const Text('My Cart')),
@@ -164,27 +180,23 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 const SizedBox(height: 4),
                 const _Heading('Delivery Address'),
                 RadioGroup<int>(
-                  groupValue: addressIndex,
-                  onChanged: (v) => setState(() => _addressIndex = v),
+                  groupValue: selectedId,
+                  onChanged: (v) => setState(() => _addressId = v),
                   child: Column(
                     children: [
-                      for (var i = 0; i < past.length; i++)
-                        _RadioRow(
-                          value: i,
-                          title: i == 0 ? 'Last used' : 'Previous address',
-                          subtitle: past[i],
-                        ),
+                      for (final a in saved)
+                        _RadioRow(value: a.id, title: a.title, subtitle: a.address),
                       _RadioRow(
                         value: -1,
-                        title: past.isEmpty ? 'Enter your address' : 'New address',
+                        title: saved.isEmpty ? 'Enter your address' : 'New address',
                         subtitle: 'House number, street, area, city and state',
                       ),
                     ],
                   ),
                 ),
-                if (addressIndex == -1)
+                if (selectedId == -1) ...[
                   Padding(
-                    padding: const EdgeInsets.only(top: 4, bottom: 8),
+                    padding: const EdgeInsets.only(top: 4),
                     child: TextField(
                       controller: _newAddress,
                       minLines: 2,
@@ -195,6 +207,16 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                       ),
                     ),
                   ),
+                  CheckboxListTile(
+                    value: _saveNewAddress,
+                    onChanged: (v) => setState(() => _saveNewAddress = v ?? false),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    controlAffinity: ListTileControlAffinity.leading,
+                    activeColor: AppColors.green,
+                    title: const Text('Save this address for next time'),
+                  ),
+                ],
                 const SizedBox(height: 16),
                 const _Heading('Payment Method'),
                 const _PaymentOption(
@@ -239,7 +261,7 @@ class _CartScreenState extends ConsumerState<CartScreen> {
                 child: PrimaryButton(
                   label: 'Place order · ${naira(cart.asData!.value.subtotal)}',
                   loading: _placing,
-                  onPressed: _busy.isEmpty ? () => _placeOrder(past) : null,
+                  onPressed: _busy.isEmpty ? () => _placeOrder(saved) : null,
                 ),
               ),
             ),
@@ -368,6 +390,11 @@ class _CartItemTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(color: AppColors.muted, fontSize: 12),
                     ),
+                    if (!p.storeIsOpen)
+                      const Text(
+                        'Store closed right now. Remove this item to check out.',
+                        style: TextStyle(color: AppColors.red, fontSize: 12),
+                      ),
                     const SizedBox(height: 8),
                     Row(
                       children: [

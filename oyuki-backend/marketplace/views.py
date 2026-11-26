@@ -60,7 +60,7 @@ class MarketListView(generics.ListAPIView):
 
 
 class CategoryListView(generics.ListAPIView):
-    queryset = Category.objects.all()
+    queryset = Category.objects.order_by("name")
     serializer_class = CategorySerializer
     permission_classes = [AllowAny]
 

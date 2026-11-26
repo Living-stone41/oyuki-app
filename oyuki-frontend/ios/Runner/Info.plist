@@ -74,6 +74,15 @@
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Oyuki connects to the Oyuki server on your local network during testing.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Oyuki shares your location with the customer while you are delivering their order.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Oyuki uses the camera to take photos of packages and receipts.</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>tel</string>
+		<string>sms</string>
+	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>Oyuki needs your photos to upload product pictures and payment receipts.</string>
 </dict>

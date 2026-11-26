@@ -9,6 +9,7 @@ import '../../core/widgets.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../auth/auth_controller.dart';
+import '../shared/account_settings.dart';
 import '../shared/order_widgets.dart';
 import '../shared/shared_screens.dart';
 import 'seller_order_screens.dart';
@@ -199,7 +200,7 @@ class SellerHomeTab extends ConsumerWidget {
     final user = ref.watch(authProvider).user;
     final orders = ref.watch(sellerOrdersProvider);
     final unread = ref.watch(unreadCountProvider).asData?.value ?? 0;
-    final name = user?.username ?? '';
+    final name = user?.displayName ?? '';
     final displayName = name.isEmpty ? '' : name[0].toUpperCase() + name.substring(1);
 
     return SafeArea(
@@ -207,7 +208,8 @@ class SellerHomeTab extends ConsumerWidget {
       child: RefreshIndicator(
         onRefresh: () async {
           ref.invalidate(unreadCountProvider);
-          await ref.refresh(sellerOrdersProvider.future);
+          ref.invalidate(sellerOrdersProvider);
+          await ref.read(sellerOrdersProvider.future);
         },
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 20, 16, 24),
@@ -351,7 +353,8 @@ class _SellerAnalyticsScreenState extends ConsumerState<SellerAnalyticsScreen> {
           return RefreshIndicator(
             onRefresh: () async {
               ref.invalidate(myProductsProvider);
-              await ref.refresh(sellerOrdersProvider.future);
+              ref.invalidate(sellerOrdersProvider);
+              await ref.read(sellerOrdersProvider.future);
             },
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
@@ -566,79 +569,151 @@ class _GridPainter extends CustomPainter {
 
 // ----------------------------------------------------------------- settings
 
-class SellerSettingsTab extends ConsumerWidget {
+class SellerSettingsTab extends ConsumerStatefulWidget {
   const SellerSettingsTab({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<SellerSettingsTab> createState() => _SellerSettingsTabState();
+}
+
+class _SellerSettingsTabState extends ConsumerState<SellerSettingsTab> {
+  bool _switching = false;
+
+  Future<void> _setOpen(bool open) async {
+    setState(() => _switching = true);
+    try {
+      await ref.read(apiProvider).updateMyStore({'is_open': open});
+      ref.invalidate(myStoreProvider);
+      ref.invalidate(storeProvider);
+      ref.invalidate(productsProvider);
+      if (mounted) {
+        showSnack(context, open ? 'Your store is open for orders' : 'Your store is closed for now');
+      }
+    } catch (e) {
+      if (mounted) showSnack(context, e, error: true);
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user;
     if (user == null) return const SizedBox.shrink();
-
-    void soon(String what) => showSnack(context, '$what is coming soon');
+    final store = ref.watch(myStoreProvider).asData?.value;
+    final storeName = (store?.storeName ?? '').isNotEmpty ? store!.storeName : user.displayName;
 
     return Scaffold(
       appBar: AppBar(title: const Text('SETTINGS'), automaticallyImplyLeading: false),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 35,
-                  backgroundColor: AppColors.placeholder,
-                  child: Text(
-                    user.username.isEmpty ? '?' : user.username[0].toUpperCase(),
-                    style: const TextStyle(
-                        fontSize: 26, fontWeight: FontWeight.w600, color: AppColors.muted),
+      body: RefreshIndicator(
+        onRefresh: () => ref.refresh(myStoreProvider.future),
+        child: ListView(
+          padding: const EdgeInsets.only(bottom: 24),
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
+              child: Row(
+                children: [
+                  if (store?.logo != null)
+                    NetImage(store!.logo, width: 70, height: 70, radius: 35,
+                        icon: Icons.storefront_outlined)
+                  else
+                    CircleAvatar(
+                      radius: 35,
+                      backgroundColor: AppColors.placeholder,
+                      child: Text(
+                        storeName.isEmpty ? '?' : storeName[0].toUpperCase(),
+                        style: const TextStyle(
+                            fontSize: 26, fontWeight: FontWeight.w600, color: AppColors.muted),
+                      ),
+                    ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(storeName, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                        const SizedBox(height: 4),
+                        if (store != null)
+                          RatingLabel(rating: store.rating, count: store.reviewCount)
+                        else
+                          Text(user.email, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(user.username,
-                          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-                      const SizedBox(height: 4),
-                      Text(user.email, style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                    ],
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-          const _SettingsHeader('Account'),
-          _SettingsRow(
-            icon: Icons.storefront_outlined,
-            label: 'Store Profile',
-            soon: true,
-            onTap: () => soon('Store profile'),
-          ),
-          const _SettingsHeader('Business'),
-          _SettingsRow(
-            icon: Icons.bar_chart_rounded,
-            label: 'Analytics',
-            onTap: () => context.push('/seller/analytics'),
-          ),
-          _SettingsRow(
-            icon: Icons.notifications_none_rounded,
-            label: 'Notifications',
-            onTap: () => context.push('/seller/notifications'),
-          ),
-          _SettingsRow(
-            icon: Icons.headset_mic_outlined,
-            label: 'Support',
-            soon: true,
-            onTap: () => soon('Support'),
-          ),
-          _SettingsRow(
-            icon: Icons.logout_rounded,
-            label: 'Log out',
-            onTap: () => confirmLogout(context, ref),
-          ),
-        ],
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 4, 8, 4),
+              decoration: const BoxDecoration(
+                border: Border(bottom: BorderSide(color: AppColors.divider)),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text('Store status', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+                  ),
+                  Text(
+                    store == null ? '' : (store.isOpen ? 'Open' : 'Closed'),
+                    style: TextStyle(color: (store?.isOpen ?? true) ? AppColors.green : AppColors.red),
+                  ),
+                  Switch(
+                    value: store?.isOpen ?? true,
+                    onChanged: store == null || _switching ? null : _setOpen,
+                  ),
+                ],
+              ),
+            ),
+            const _SettingsHeader('Account'),
+            _SettingsRow(
+              icon: Icons.storefront_outlined,
+              label: 'Store Profile',
+              onTap: () => context.push('/seller/store-profile'),
+            ),
+            _SettingsRow(
+              icon: Icons.person_outline_rounded,
+              label: 'Personal details',
+              onTap: () => context.push('/seller/profile-details'),
+            ),
+            _SettingsRow(
+              icon: Icons.lock_outline_rounded,
+              label: 'Change password',
+              onTap: () => context.push('/seller/change-password'),
+            ),
+            _SettingsRow(
+              icon: Icons.shield_outlined,
+              label: 'Two-step login',
+              onTap: () => context.push('/seller/two-factor'),
+            ),
+            const _SettingsHeader('Business'),
+            _SettingsRow(
+              icon: Icons.bar_chart_rounded,
+              label: 'Analytics',
+              onTap: () => context.push('/seller/analytics'),
+            ),
+            _SettingsRow(
+              icon: Icons.notifications_none_rounded,
+              label: 'Notifications',
+              onTap: () => context.push('/seller/notifications'),
+            ),
+            _SettingsRow(
+              icon: Icons.headset_mic_outlined,
+              label: 'Support',
+              onTap: () => context.push('/seller/support'),
+            ),
+            _SettingsRow(
+              icon: Icons.logout_rounded,
+              label: 'Log out',
+              onTap: () => confirmLogout(context, ref),
+            ),
+            _SettingsRow(
+              icon: Icons.delete_outline_rounded,
+              label: 'Delete account',
+              onTap: () => confirmDeleteAccount(context, ref),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -664,13 +739,11 @@ class _SettingsRow extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
-    this.soon = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
-  final bool soon;
 
   @override
   Widget build(BuildContext context) {
@@ -686,11 +759,6 @@ class _SettingsRow extends StatelessWidget {
             Icon(icon, color: AppColors.green, size: 22),
             const SizedBox(width: 12),
             Expanded(child: Text(label)),
-            if (soon)
-              const Padding(
-                padding: EdgeInsets.only(right: 8),
-                child: Pill('Soon', color: AppColors.muted, background: AppColors.field, dot: false),
-              ),
             const Icon(Icons.chevron_right_rounded, color: AppColors.green),
           ],
         ),
