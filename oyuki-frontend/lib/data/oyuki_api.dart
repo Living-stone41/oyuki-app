@@ -187,15 +187,19 @@ class OyukiApi {
   Future<Product> product(int id) async =>
       Product.fromJson(asMap(await _client.get('marketplace/products/$id/')));
 
-  Future<List<Place>> states() async =>
-      ApiClient.results(await _client.get('marketplace/states/', query: _all))
-          .map(Place.fromJson)
-          .toList();
-
-  Future<List<Place>> lgas(int stateId) async => ApiClient.results(await _client
-          .get('marketplace/lgas/', query: {..._all, 'state': stateId}))
+  /// [withMarkets] leaves out states that have no markets yet.
+  Future<List<Place>> states({bool withMarkets = false}) async => ApiClient.results(
+          await _client.get('marketplace/states/',
+              query: {..._all, if (withMarkets) 'with_markets': 1}))
       .map(Place.fromJson)
       .toList();
+
+  /// [withMarkets] leaves out LGAs that have no markets yet.
+  Future<List<Place>> lgas(int stateId, {bool withMarkets = false}) async =>
+      ApiClient.results(await _client.get('marketplace/lgas/',
+              query: {..._all, 'state': stateId, if (withMarkets) 'with_markets': 1}))
+          .map(Place.fromJson)
+          .toList();
 
   Future<List<Place>> markets(int lgaId) async => ApiClient.results(await _client
           .get('marketplace/markets/', query: {..._all, 'lga': lgaId}))

@@ -57,6 +57,7 @@ final bannersProvider = FutureProvider.autoDispose<List<PromoSlide>>(
   (ref) => ref.watch(apiProvider).banners(),
 );
 
+// All states/LGAs; each carries marketCount so the picker can mark empty ones.
 final statesProvider = FutureProvider.autoDispose<List<Place>>(
   (ref) => ref.watch(apiProvider).states(),
 );

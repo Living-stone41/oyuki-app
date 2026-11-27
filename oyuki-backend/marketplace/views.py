@@ -29,10 +29,22 @@ def with_ratings(queryset):
     return queryset.annotate(rating_avg=Avg("reviews__rating"), rating_count=Count("reviews"))
 
 
+def wants_markets_only(request):
+    """?with_markets=1 hides places that have no markets yet. (The app shows
+    them all and uses market_count to mark the empty ones instead.)"""
+    return request.query_params.get("with_markets") in ("1", "true", "True")
+
+
 class StateListView(generics.ListAPIView):
-    queryset = State.objects.all()
     serializer_class = StateSerializer
     permission_classes = [AllowAny]
+
+    def get_queryset(self):
+        qs = State.objects.annotate(
+            market_count=Count("lgas__markets", distinct=True)).order_by("name")
+        if wants_markets_only(self.request):
+            qs = qs.filter(lgas__markets__isnull=False).distinct()
+        return qs
 
 
 class LGAListView(generics.ListAPIView):
@@ -40,10 +52,12 @@ class LGAListView(generics.ListAPIView):
     permission_classes = [AllowAny]
 
     def get_queryset(self):
-        qs = LGA.objects.all()
+        qs = LGA.objects.annotate(market_count=Count("markets")).order_by("name")
         state_id = self.request.query_params.get("state")
         if state_id:
             qs = qs.filter(state_id=state_id)
+        if wants_markets_only(self.request):
+            qs = qs.filter(markets__isnull=False).distinct()
         return qs
 
 
@@ -52,7 +66,7 @@ class MarketListView(generics.ListAPIView):
     permission_classes = [AllowAny]
 
     def get_queryset(self):
-        qs = Market.objects.all()
+        qs = Market.objects.order_by("name")
         lga_id = self.request.query_params.get("lga")
         if lga_id:
             qs = qs.filter(lga_id=lga_id)

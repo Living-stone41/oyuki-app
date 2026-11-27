@@ -29,15 +29,26 @@ def rating_summary(obj, avg_attr, count_attr, related, field):
 
 
 class StateSerializer(serializers.ModelSerializer):
+    # How many markets the state has (the app marks states with none).
+    market_count = serializers.SerializerMethodField()
+
     class Meta:
         model = State
-        fields = ["id", "name"]
+        fields = ["id", "name", "market_count"]
+
+    def get_market_count(self, obj) -> int | None:
+        return getattr(obj, "market_count", None)
 
 
 class LGASerializer(serializers.ModelSerializer):
+    market_count = serializers.SerializerMethodField()
+
     class Meta:
         model = LGA
-        fields = ["id", "name", "state"]
+        fields = ["id", "name", "state", "market_count"]
+
+    def get_market_count(self, obj) -> int | None:
+        return getattr(obj, "market_count", None)
 
 
 class MarketSerializer(serializers.ModelSerializer):

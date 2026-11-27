@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/brand.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
 import '../../data/models.dart';
@@ -28,7 +29,7 @@ String maskEmail(String email) {
   return '$shown***${email.substring(at)}';
 }
 
-/// Shared layout of the Figma auth screens: green back arrow, "Oyuki",
+/// Shared layout of the Figma auth screens: green back arrow, the Oyuki logo,
 /// a big title and subtitle, then the form.
 class _AuthScaffold extends StatelessWidget {
   const _AuthScaffold({
@@ -52,13 +53,9 @@ class _AuthScaffold extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.fromLTRB(24, canPop ? 8 : 48, 24, 32),
           children: [
-            const Text(
-              'Oyuki',
-              style: TextStyle(
-                fontSize: 24,
-                fontWeight: FontWeight.w800,
-                color: AppColors.greenDark,
-              ),
+            const Align(
+              alignment: Alignment.centerLeft,
+              child: OyukiWordmark(height: 36),
             ),
             const SizedBox(height: 24),
             Text(

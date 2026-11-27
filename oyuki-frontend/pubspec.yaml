@@ -1,7 +1,7 @@
 name: oyuki
 description: Oyuki marketplace mobile app (customers, sellers and riders).
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+2
 
 environment:
   sdk: ^3.9.0
@@ -17,6 +17,9 @@ dependencies:
   google_fonts: ">=6.2.1 <9.0.0"
   url_launcher: ^6.3.1
   geolocator: ">=13.0.0 <16.0.0"
+  # In-app map for live tracking (OpenStreetMap, no API key needed).
+  flutter_map: ">=8.2.0 <9.0.0"
+  latlong2: ">=0.9.1 <0.11.0"
   cupertino_icons: ^1.0.8
 
 dev_dependencies:
@@ -26,3 +29,6 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/images/
+    - assets/banners/

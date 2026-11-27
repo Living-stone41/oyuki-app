@@ -721,6 +721,8 @@ class _MarketPicker extends ConsumerWidget {
       required String hint,
       required int? selected,
       required ValueChanged<Place> onChanged,
+      String empty = 'No options yet. Ask Oyuki support to add them.',
+      bool autoPickOnly = false,
     }) {
       return value.when(
         loading: () => const Padding(
@@ -730,8 +732,12 @@ class _MarketPicker extends ConsumerWidget {
         error: (e, _) => Text(e.toString(), style: const TextStyle(color: AppColors.red)),
         data: (items) {
           if (items.isEmpty) {
-            return const Text('No options yet. Ask an admin to add them.',
-                style: TextStyle(color: AppColors.muted));
+            return Text(empty, style: const TextStyle(color: AppColors.red));
+          }
+          // Only one choice: pick it, so the seller isn't told to choose
+          // something that already looks chosen.
+          if (autoPickOnly && items.length == 1 && selected != items.first.id) {
+            WidgetsBinding.instance.addPostFrameCallback((_) => onChanged(items.first));
           }
           return DropdownButtonFormField<int>(
             // A new key whenever the selection changes keeps the dropdown in
@@ -741,7 +747,26 @@ class _MarketPicker extends ConsumerWidget {
             isExpanded: true,
             icon: const Icon(Icons.keyboard_arrow_down_rounded),
             hint: Text(hint, style: const TextStyle(color: AppColors.faint, fontSize: 13)),
-            items: [for (final p in items) DropdownMenuItem(value: p.id, child: Text(p.name))],
+            items: [
+              for (final p in items)
+                // States/LGAs without markets are listed but can't be picked.
+                DropdownMenuItem(
+                  value: p.id,
+                  enabled: !p.hasNoMarkets,
+                  child: p.hasNoMarkets
+                      ? Text.rich(
+                          TextSpan(children: [
+                            TextSpan(text: p.name),
+                            const TextSpan(
+                              text: '  · No markets yet',
+                              style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic),
+                            ),
+                          ]),
+                          style: const TextStyle(color: AppColors.faint),
+                        )
+                      : Text(p.name),
+                ),
+            ],
             onChanged: (id) {
               if (id == null) return;
               onChanged(items.firstWhere((p) => p.id == id));
@@ -760,7 +785,15 @@ class _MarketPicker extends ConsumerWidget {
         ],
         if (markets != null) ...[
           const SizedBox(height: 10),
-          dropdown(markets, hint: 'Select a market', selected: marketId, onChanged: onMarket),
+          dropdown(
+            markets,
+            hint: 'Select a market',
+            selected: marketId,
+            onChanged: onMarket,
+            empty: 'No markets in this LGA yet. Pick another LGA, '
+                'or ask Oyuki support to add your market.',
+            autoPickOnly: true,
+          ),
         ],
       ],
     );

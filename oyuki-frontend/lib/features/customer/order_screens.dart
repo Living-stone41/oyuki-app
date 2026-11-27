@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:latlong2/latlong.dart';
 
 import '../../core/api/json.dart';
 import '../../core/format.dart';
@@ -14,6 +15,7 @@ import '../../core/widgets.dart';
 import '../../data/models.dart';
 import '../../data/providers.dart';
 import '../shared/order_widgets.dart';
+import '../shared/tracking_map.dart';
 
 /// Figma "ORDER TRACKING": Summary / Live Tracking, status timeline,
 /// rider card. Payment and items follow, because a bank-transfer order
@@ -250,40 +252,24 @@ class _LiveTrackingState extends ConsumerState<_LiveTracking> {
       children: [
         const Text('Your order is on the way!', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w500)),
         const SizedBox(height: 18),
-        AppCard(
-          child: loc == null
-              ? const Row(
-                  children: [
-                    SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Text("Waiting for your rider's location...",
-                          style: TextStyle(color: AppColors.muted)),
-                    ),
-                  ],
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Row(
-                      children: [
-                        Icon(Icons.delivery_dining_rounded, color: AppColors.green),
-                        SizedBox(width: 8),
-                        Text("Rider's location", style: TextStyle(fontWeight: FontWeight.w600)),
-                      ],
-                    ),
-                    const SizedBox(height: 6),
-                    Text('Updated ${timeAgo(loc.updatedAt)}',
-                        style: const TextStyle(color: AppColors.muted, fontSize: 13)),
-                    const SizedBox(height: 14),
-                    PrimaryButton(
-                      label: 'See rider on map',
-                      icon: Icons.map_outlined,
-                      onPressed: () => openMap(context, loc.latitude, loc.longitude),
-                    ),
-                  ],
+        if (loc != null)
+          RiderTrackingMap(
+            rider: LatLng(loc.latitude, loc.longitude),
+            updatedAt: loc.updatedAt,
+          )
+        else
+          const AppCard(
+            child: Row(
+              children: [
+                SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+                SizedBox(width: 12),
+                Expanded(
+                  child: Text("Waiting for your rider's location...",
+                      style: TextStyle(color: AppColors.muted)),
                 ),
-        ),
+              ],
+            ),
+          ),
         const SizedBox(height: 14),
         AppCard(
           onTap: () => openAddressInMap(context, o.deliveryAddress),

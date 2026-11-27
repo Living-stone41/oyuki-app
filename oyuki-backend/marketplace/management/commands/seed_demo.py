@@ -7,6 +7,9 @@ Always adds (skips anything that already exists):
   * the LGAs of Lagos, FCT, Ogun, Oyo and Rivers
   * a few well-known markets in those states
   * the product categories
+  * the Oyuki promo banners on the customer home screen (only while there
+    are no banners at all, so banners deleted in admin don't come back as
+    long as one is left; to hide one, untick "Is active" instead)
 
 Only when DEMO_PASSWORD is set (Railway variable or .env), also adds demo
 accounts that are already active, so nobody needs an email code to try the app:
@@ -19,13 +22,17 @@ Safe to run on every deploy: it never changes or duplicates existing data.
 import os
 from datetime import time
 from decimal import Decimal
+from pathlib import Path
 
 from django.contrib.auth import get_user_model
+from django.core.files import File
 from django.core.management.base import BaseCommand
 from django.db import transaction
 
 from accounts.models import AccountStatus, Role
-from marketplace.models import LGA, Category, Market, Product, State, StoreProfile, Unit
+from marketplace.models import (
+    LGA, Category, Market, Product, PromoBanner, State, StoreProfile, Unit,
+)
 
 STATES = [
     "Abia", "Adamawa", "Akwa Ibom", "Anambra", "Bauchi", "Bayelsa", "Benue", "Borno",
@@ -85,6 +92,19 @@ MARKETS = [
 CATEGORIES = [
     "Grains & Cereals", "Tubers", "Vegetables", "Fruits", "Peppers & Spices",
     "Beans & Legumes", "Meat & Poultry", "Fish & Seafood", "Oils", "Dairy & Eggs",
+]
+
+BANNER_DIR = Path(__file__).resolve().parents[2] / "seed_assets" / "banners"
+
+# (file, title, subtitle). The pictures carry their own text; title and
+# subtitle are for admin and screen readers.
+BANNERS = [
+    ("banner_1.jpg", "Fresh & Healthy Vegetables",
+     "Pure goodness, straight from the farm. Discount off your first order."),
+    ("banner_2.jpg", "Bringing Goodness Home Everyday",
+     "Fresh ingredients for meals that bring smiles to every table."),
+    ("banner_3.jpg", "Better Choices, Easier Shopping",
+     "Fresh from the farm, directly to you, all on Oyuki."),
 ]
 
 # username, store name, (state, LGA, market), description, products
@@ -147,6 +167,21 @@ class Command(BaseCommand):
             f"seed_demo: {State.objects.count()} states, {new_lgas} new LGAs, "
             f"{new_markets} new markets, {Category.objects.count()} categories."
         )
+
+        if PromoBanner.objects.exists():
+            self.stdout.write("seed_demo: banners already exist, left as they are.")
+        else:
+            added = 0
+            for order, (filename, title, subtitle) in enumerate(BANNERS, start=1):
+                path = BANNER_DIR / filename
+                if not path.exists():
+                    continue
+                banner = PromoBanner(title=title, subtitle=subtitle, sort_order=order)
+                with path.open("rb") as f:
+                    banner.image.save(filename, File(f), save=False)
+                banner.save()
+                added += 1
+            self.stdout.write(f"seed_demo: added {added} promo banners.")
 
         password = os.environ.get("DEMO_PASSWORD", "")
         if not password:

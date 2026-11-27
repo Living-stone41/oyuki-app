@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/brand.dart';
 import '../../core/format.dart';
 import '../../core/theme.dart';
 import '../../core/widgets.dart';
@@ -105,6 +106,10 @@ class CustomerHomeTab extends ConsumerWidget {
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2, right: 10),
+                      child: OyukiLogo(size: 34),
+                    ),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -239,7 +244,11 @@ class CustomerHomeTab extends ConsumerWidget {
 }
 
 /// Home promo slides. They come from Django admin (Promo banners); until
-/// any are added, three plain green placeholder slides are shown.
+/// any are added there, the Oyuki banners bundled with the app are shown.
+///
+/// Banner pictures carry their own text, so they're shown whole (16:9,
+/// e.g. 1536 x 864) with nothing drawn on top. A banner without a picture
+/// falls back to its title and subtitle on green.
 class PromoBanner extends ConsumerStatefulWidget {
   const PromoBanner({super.key});
 
@@ -248,18 +257,45 @@ class PromoBanner extends ConsumerStatefulWidget {
 }
 
 class _PromoBannerState extends ConsumerState<PromoBanner> {
+  final _pages = PageController();
+  Timer? _auto;
   int _page = 0;
 
-  static const _placeholders = [
-    PromoSlide(id: 0, title: 'Fresh from the market', subtitle: 'Farm produce delivered to your door',
-        image: null, linkType: 'NONE', linkId: null),
-    PromoSlide(id: 0, title: 'Weekly deals', subtitle: 'Promotions are coming soon',
-        image: null, linkType: 'NONE', linkId: null),
-    PromoSlide(id: 0, title: 'Sell on Oyuki', subtitle: 'Reach more customers in your area',
-        image: null, linkType: 'NONE', linkId: null),
+  static const _bundled = [
+    'assets/banners/banner_1.jpg',
+    'assets/banners/banner_2.jpg',
+    'assets/banners/banner_3.jpg',
   ];
 
   static const _colors = [AppColors.green, AppColors.greenDark, Color(0xFF2E7D5B)];
+
+  @override
+  void initState() {
+    super.initState();
+    // Move to the next slide every 5 seconds.
+    _auto = Timer.periodic(const Duration(seconds: 5), (_) {
+      if (!mounted || !_pages.hasClients) return;
+      final count = _count;
+      if (count < 2) return;
+      _pages.animateToPage(
+        (_page + 1) % count,
+        duration: const Duration(milliseconds: 450),
+        curve: Curves.easeOut,
+      );
+    });
+  }
+
+  @override
+  void dispose() {
+    _auto?.cancel();
+    _pages.dispose();
+    super.dispose();
+  }
+
+  List<PromoSlide> get _fromServer =>
+      ref.read(bannersProvider).asData?.value ?? const <PromoSlide>[];
+
+  int get _count => _fromServer.isEmpty ? _bundled.length : _fromServer.length;
 
   void _open(PromoSlide slide) {
     final id = slide.linkId;
@@ -274,77 +310,78 @@ class _PromoBannerState extends ConsumerState<PromoBanner> {
     }
   }
 
+  Widget _frame({required int index, required Widget child, VoidCallback? onTap}) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Container(
+        margin: const EdgeInsets.symmetric(horizontal: 2),
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: _colors[index % _colors.length],
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: child,
+      ),
+    );
+  }
+
+  Widget _textSlide(PromoSlide slide) => Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(slide.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
+                  if (slide.subtitle.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Text(slide.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(color: Colors.white70)),
+                  ],
+                ],
+              ),
+            ),
+            const Icon(Icons.local_offer_outlined, color: Colors.white54, size: 52),
+          ],
+        ),
+      );
+
   @override
   Widget build(BuildContext context) {
     final fromServer = ref.watch(bannersProvider).asData?.value ?? const <PromoSlide>[];
-    final slides = fromServer.isEmpty ? _placeholders : fromServer;
-    final page = _page.clamp(0, slides.length - 1).toInt();
+    final useBundled = fromServer.isEmpty;
+    final count = useBundled ? _bundled.length : fromServer.length;
+    final page = _page.clamp(0, count - 1).toInt();
 
     return Column(
       children: [
-        SizedBox(
-          height: 130,
+        AspectRatio(
+          aspectRatio: 16 / 9,
           child: PageView.builder(
-            itemCount: slides.length,
+            controller: _pages,
+            itemCount: count,
             onPageChanged: (i) => setState(() => _page = i),
             itemBuilder: (context, i) {
-              final slide = slides[i];
-              final hasImage = slide.image != null;
-              return GestureDetector(
+              if (useBundled) {
+                return _frame(
+                  index: i,
+                  child: Image.asset(_bundled[i], fit: BoxFit.cover),
+                );
+              }
+              final slide = fromServer[i];
+              return _frame(
+                index: i,
                 onTap: () => _open(slide),
-                child: Container(
-                  margin: const EdgeInsets.symmetric(horizontal: 2),
-                  clipBehavior: Clip.antiAlias,
-                  decoration: BoxDecoration(
-                    color: _colors[i % _colors.length],
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      if (hasImage) ...[
-                        NetImage(slide.image, radius: 0, icon: Icons.local_offer_outlined),
-                        // Darken the left side so white text stays readable.
-                        const DecoratedBox(
-                          decoration: BoxDecoration(
-                            gradient: LinearGradient(
-                              colors: [Color(0xAA000000), Color(0x00000000)],
-                            ),
-                          ),
-                        ),
-                      ],
-                      Padding(
-                        padding: const EdgeInsets.all(20),
-                        child: Row(
-                          children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                children: [
-                                  Text(slide.title,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                          color: Colors.white, fontSize: 20, fontWeight: FontWeight.w700)),
-                                  if (slide.subtitle.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(slide.subtitle,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(color: Colors.white70)),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            if (!hasImage)
-                              const Icon(Icons.local_offer_outlined, color: Colors.white54, size: 52),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+                child: slide.image != null
+                    ? NetImage(slide.image, radius: 0, icon: Icons.local_offer_outlined)
+                    : _textSlide(slide),
               );
             },
           ),
@@ -353,7 +390,7 @@ class _PromoBannerState extends ConsumerState<PromoBanner> {
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            for (var i = 0; i < slides.length; i++)
+            for (var i = 0; i < count; i++)
               AnimatedContainer(
                 duration: const Duration(milliseconds: 200),
                 margin: const EdgeInsets.symmetric(horizontal: 3),

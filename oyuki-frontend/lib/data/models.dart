@@ -100,12 +100,21 @@ class ProductCategory {
 
 /// A State, LGA or Market (all have an id and a name).
 class Place {
-  const Place({required this.id, required this.name});
+  const Place({required this.id, required this.name, this.marketCount});
   final int id;
   final String name;
 
-  factory Place.fromJson(Map<String, dynamic> j) =>
-      Place(id: toInt(j['id']), name: toStr(j['name']));
+  /// Markets in this state/LGA, when the server sends it (null = unknown).
+  final int? marketCount;
+
+  /// True when we know this state/LGA has no markets yet.
+  bool get hasNoMarkets => marketCount == 0;
+
+  factory Place.fromJson(Map<String, dynamic> j) => Place(
+        id: toInt(j['id']),
+        name: toStr(j['name']),
+        marketCount: toIntOrNull(j['market_count']),
+      );
 }
 
 class ProductImage {
